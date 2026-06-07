@@ -1,0 +1,200 @@
+package nz.co.fordwalls.timesheet.util
+
+import nz.co.fordwalls.timesheet.data.model.ShiftEntry
+import nz.co.fordwalls.timesheet.data.model.ShiftType
+import nz.co.fordwalls.timesheet.data.model.UserSettings
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.*
+
+class TimesheetFormatter {
+
+    private val dayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+    private val dateFormatter = DateTimeFormatter.ofPattern("dd-MMM", Locale.ENGLISH)
+    private val headerDateFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
+    private val zoneId = ZoneId.systemDefault()
+
+    fun formatPlaintext(
+        userName: String,
+        range: Pair<java.time.LocalDate, java.time.LocalDate>,
+        shifts: List<ShiftEntry>,
+        showPeriod: Boolean = true,
+        showLastDayOfPay: Boolean = true,
+        showSiteId: Boolean = true,
+        showNotes: Boolean = true,
+        hourlyRate: Float? = null,
+        showEarnings: Boolean = false,
+        use24Hour: Boolean = true,
+        comments: String = "",
+        settings: UserSettings? = null
+    ): String {
+        val timeFormatter = DateTimeFormatter.ofPattern(if (use24Hour) "H:mm" else "h:mm a", Locale.ENGLISH)
+        val sb = StringBuilder()
+        
+        // Header
+        sb.append("Name: $userName\n")
+        
+        if (showPeriod) {
+            sb.append("Period: ${range.first.format(headerDateFormatter)} - ${range.second.format(headerDateFormatter)}\n")
+        }
+        
+        if (showLastDayOfPay) {
+            sb.append("Last day of pay: ${range.second.format(headerDateFormatter)}\n")
+        }
+        
+        if (showEarnings && hourlyRate != null) {
+            val (totalPay, regHours, otHours) = calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
+            sb.append("Estimated Earnings: $${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)\n")
+            if (otHours > 0) {
+                sb.append("   (Reg: ${String.format("%.2f", regHours)}h, OT: ${String.format("%.2f", otHours)}h)\n")
+            }
+        }
+        
+        sb.append("\n")
+        
+        val headers = mutableListOf("Day", "Date")
+        if (showSiteId) headers.add("Site ID")
+        headers.addAll(listOf("Start", "Finish", "Break", "Total"))
+        
+        sb.append(headers.joinToString("\t") + "\n")
+        sb.append("-".repeat(80) + "\n")
+
+        var totalDuration = Duration.ZERO
+
+        shifts.forEach { shift ->
+            val date = Instant.ofEpochMilli(shift.date).atZone(zoneId)
+            
+            val duration = calculateShiftDuration(shift, settings)
+            if (shift.shiftType == ShiftType.WORK) {
+                totalDuration = totalDuration.plus(duration)
+            }
+
+            val row = mutableListOf<String>()
+            row.add(dayFormatter.format(date))
+            row.add(dateFormatter.format(date))
+
+            if (showSiteId) {
+                row.add(shift.equipmentId ?: "")
+            }
+            
+            if (shift.shiftType == ShiftType.WORK) {
+                val start = Instant.ofEpochMilli(shift.startTime).atZone(zoneId)
+                val end = Instant.ofEpochMilli(shift.endTime).atZone(zoneId)
+                var startText = timeFormatter.format(start)
+                if (shift.isPublicHoliday) startText += " (PH)"
+                row.add(startText)
+                row.add(timeFormatter.format(end))
+                row.add(formatMinutesAsTime(shift.unpaidBreakMinutes))
+            } else {
+                row.add(shift.shiftType.name)
+                row.add("-")
+                row.add("0:00")
+            }
+            
+            row.add(formatDuration(duration))
+            sb.append(row.joinToString("\t") + "\n")
+            
+            if (showNotes && shift.notes.isNotEmpty()) {
+                sb.append("\tNotes: ${shift.notes}\n")
+            }
+        }
+
+        sb.append("-".repeat(80) + "\n")
+        sb.append("Total Hours (HH:MM:SS):\t${formatDurationExtended(totalDuration)}\n")
+        
+        if (comments.isNotEmpty()) {
+            sb.append("\nComments: $comments\n")
+        }
+
+        return sb.toString()
+    }
+
+    fun calculateShiftDuration(shift: ShiftEntry, settings: UserSettings? = null): Duration {
+        if (shift.shiftType != ShiftType.WORK) {
+            val defaultHours = when (shift.shiftType) {
+                ShiftType.PTO -> settings?.ptoStandardHours ?: 8.0f
+                ShiftType.PUBLIC_HOLIDAY -> settings?.holidayStandardHours ?: 8.0f
+                ShiftType.SICK_LEAVE -> settings?.sickStandardHours ?: 8.0f
+                ShiftType.BEREAVEMENT_LEAVE -> settings?.bereavementStandardHours ?: 8.0f
+                else -> settings?.standardDayHours ?: 8.0f
+            }
+            return Duration.ofMinutes(((shift.totalHoursOverride ?: defaultHours) * 60).toLong())
+        }
+
+        val start = Instant.ofEpochMilli(shift.startTime)
+        var end = Instant.ofEpochMilli(shift.endTime)
+        if (end.isBefore(start)) {
+            end = end.plus(Duration.ofDays(1))
+        }
+
+        var duration = Duration.between(start, end).minusMinutes(shift.unpaidBreakMinutes.toLong())
+
+        // Handle Call-Out rounding if applicable
+        if (shift.callOutRounded && settings != null) {
+            val minMinutes = (settings.callOutMinimumHours * 60).toLong()
+            if (duration.toMinutes() < minMinutes) {
+                duration = Duration.ofMinutes(minMinutes)
+            }
+        }
+
+        return duration
+    }
+
+    /**
+     * Calculates total pay, regular hours, and overtime hours.
+     * Triple(TotalPay, RegularHours, OvertimeHours)
+     */
+    fun calculateDetailedPay(shifts: List<ShiftEntry>, settings: UserSettings): Triple<Double, Double, Double> {
+        val baseRate = settings.hourlyRate?.toDouble() ?: 0.0
+        var totalMinutes = 0L
+        var totalExpenses = 0.0
+        var totalAllowances = 0.0
+
+        shifts.forEach { shift ->
+            val dur = calculateShiftDuration(shift, settings)
+            totalMinutes += dur.toMinutes()
+            totalExpenses += shift.expenseAmount.toDouble()
+            if (shift.nightShiftAllowance) {
+                totalAllowances += settings.nightShiftAllowanceAmount.toDouble()
+            }
+        }
+
+        val totalHours = totalMinutes / 60.0
+        var regHours = totalHours
+        var otHours = 0.0
+
+        if (settings.overtimeThresholdEnabled) {
+            val threshold = settings.weeklyOvertimeHours.toDouble()
+            if (totalHours > threshold) {
+                regHours = threshold
+                otHours = totalHours - threshold
+            }
+        }
+
+        val pay = (regHours * baseRate) + (otHours * baseRate * settings.overtimeMultiplier.toDouble()) + totalExpenses + totalAllowances
+        return Triple(pay, regHours, otHours)
+    }
+
+    fun formatMinutesAsTime(minutes: Int): String {
+        val h = minutes / 60
+        val m = minutes % 60
+        return "$h:${m.toString().padStart(2, '0')}"
+    }
+
+    fun formatDuration(duration: Duration): String {
+        val totalMinutes = duration.toMinutes()
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return "$hours:${minutes.toString().padStart(2, '0')}"
+    }
+
+    fun formatDurationExtended(duration: Duration): String {
+        val totalSeconds = duration.abs().seconds
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return String.format("%02d:%02d:%02d", hours, minutes, seconds)
+    }
+}
