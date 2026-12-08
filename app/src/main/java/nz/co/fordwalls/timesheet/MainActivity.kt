@@ -225,11 +225,29 @@ class MainActivity : ComponentActivity() {
                             onBack = { currentScreen = Screen.Dashboard },
                             onExportBackup = { uri ->
                                 lifecycleScope.launch {
-                                    val allShifts = repository.allShifts.first()
-                                    val allComments = repository.getAllComments()
-                                    val currentSettings = userPrefs.userSettingsFlow.first()
-                                    contentResolver.openOutputStream(uri)?.use { output ->
-                                        excelBackupManager.exportToExcel(allShifts, allComments, currentSettings, output)
+                                    try {
+                                        val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val allShifts = repository.allShifts.first()
+                                            val allComments = repository.getAllComments()
+                                            val currentSettings = userPrefs.userSettingsFlow.first()
+                                            val bytes = excelBackupManager.createVerifiedBackup(allShifts, allComments, currentSettings)
+                                            val output = contentResolver.openOutputStream(uri, "wt")
+                                                ?: error("Cannot open backup destination")
+                                            output.use { it.write(bytes) }
+                                            val saved = contentResolver.openInputStream(uri)
+                                                ?: error("Cannot verify saved backup")
+                                            saved.use { check(it.readBytes().contentEquals(bytes)) { "Saved file differs from backup" } }
+                                            allShifts.size
+                                        }
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup verified: $count shifts saved", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        android.util.Log.e("TimeSheet", "Backup export failed", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup failed: ${e.message ?: e.javaClass.simpleName}. Do not rely on this file.", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: LinkageError) {
+                                        android.util.Log.e("TimeSheet", "Backup library failure", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup library failed. Do not rely on this file.", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },
