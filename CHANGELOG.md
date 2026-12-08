@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - Backup reliability overhaul
+
+- Generate and verify Excel backups before writing; re-read and compare the saved file.
+- Preserve long signatures, exact shift timestamps, IDs, public holiday flags, site IDs, allowances and live settings.
+- Include backup format and record counts; reject malformed or incomplete backups.
+- Confirm restores, create a verified recovery file and replace database records in a Room transaction.
+- Export the latest recovery copy from Settings. Remove automatic cache-file restoration.
+- Keep compatibility with the existing three-sheet Excel backup format, subject to fields available in those files.
+- Release signing and device verification are pending; do not uninstall the existing application.
+
 ## [1.3] - 2026-06-06
 
 ### Added
