@@ -40,7 +40,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onExportBackup: (android.net.Uri) -> Unit,
-    onImportBackup: (android.net.Uri) -> Unit
+    onImportBackup: (android.net.Uri) -> Unit,
+    onExportRecovery: (android.net.Uri) -> Unit
 ) {
     val settings by viewModel.userSettings.collectAsState()
     var currentSubMenu by remember { mutableStateOf(SettingsSubMenu.MAIN) }
@@ -52,6 +53,10 @@ fun SettingsScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri: android.net.Uri? -> uri?.let { onExportBackup(it) } }
+
+    val recoveryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri: android.net.Uri? -> uri?.let { onExportRecovery(it) } }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -248,12 +253,18 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Show Notes Field"); Switch(checked = settings.entryShowNotes, onCheckedChange = { viewModel.updateSettings(settings.copy(entryShowNotes = it)) }) }
                     HorizontalDivider()
                     Text("Backup & Cleanup", style = MaterialTheme.typography.titleMedium)
+                    Text("Backups include your shifts, comments and settings. Keep a verified copy outside the app.", style = MaterialTheme.typography.bodySmall)
                     Button(onClick = { 
                         val dateStr = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
                         exportLauncher.launch("Timesheet_Backup_$dateStr.xlsx") 
                     }, modifier = Modifier.fillMaxWidth()) { Text("Export Excel Backup") }
                     OutlinedButton(onClick = { importLauncher.launch("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") }, modifier = Modifier.fillMaxWidth()) { Text("Import Excel Backup") }
                     
+                    OutlinedButton(onClick = {
+                        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
+                        recoveryLauncher.launch("Timesheet_Recovery_$stamp.xlsx")
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Recovery Copy") }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { showResetConfirm = true }, modifier = Modifier.weight(1f)) {
                             Text("Reset Settings")
