@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9] - Clearer shift cards
+
+- Distinct vivid default colours, wider accent rails, high-contrast shift-type labels and tinted leave/holiday cards in light and dark modes.
+- Distinguish public holidays worked from public-holiday leave; compact cards retain their type label.
+- Resolve legacy default colours to the vivid palette without changing stored preferences or backup records; non-default custom colours remain in use.
+- Add vivid-palette reset and clearer colour swatches. Use the same leave duration in card header and details.
+
 ## [1.8] - Functional settings and release automation
 
 - Pay-period dashboard view uses configured weekly, calendar-monthly or anchored fortnightly cycles. Anchor is user-selected and backed up in Excel; missing anchors use a clearly explained weekly fallback.

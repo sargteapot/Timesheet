@@ -29,6 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -1071,13 +1073,8 @@ fun DashboardScreen(
                 }
             } else {
                 items(shifts) { shift ->
-                        val bgColor = when (shift.shiftType) {
-                            nz.co.fordwalls.timesheet.data.model.ShiftType.WORK -> settings.workShiftColor
-                            nz.co.fordwalls.timesheet.data.model.ShiftType.PTO -> settings.ptoShiftColor
-                            nz.co.fordwalls.timesheet.data.model.ShiftType.PUBLIC_HOLIDAY -> settings.holidayShiftColor
-                            nz.co.fordwalls.timesheet.data.model.ShiftType.SICK_LEAVE -> settings.sickShiftColor
-                            nz.co.fordwalls.timesheet.data.model.ShiftType.BEREAVEMENT_LEAVE -> settings.bereavementShiftColor
-                        }
+                    val displayType = ShiftPalette.displayType(shift)
+                    val bgColor = ShiftPalette.resolve(displayType, ShiftPalette.storedColor(displayType, settings))
                     ShiftItem(
                         shift = shift,
                         formatter = formatter,
@@ -1133,6 +1130,11 @@ fun ShiftItem(
     backgroundColor: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit
 ) {
+    val accent = backgroundColor.copy(alpha = 1f)
+    val base = MaterialTheme.colorScheme.surface
+    val isWork = ShiftPalette.displayType(shift) == ShiftType.WORK
+    val tinted = accent.copy(alpha = if (isWork) 0.035f else if (base.luminance() < 0.25f) 0.18f else 0.13f).compositeOver(base)
+    val badgeText = if (accent.luminance() > 0.179f) Color.Black else Color.White
     Card(
         onClick = onClick,
         modifier = Modifier
@@ -1144,12 +1146,12 @@ fun ShiftItem(
                 shape = CardDefaults.shape
             ),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = tinted,
             contentColor = MaterialTheme.colorScheme.onSurface 
         )
     ) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(Modifier.width(5.dp).fillMaxHeight().background(backgroundColor))
+        Box(Modifier.width(8.dp).fillMaxHeight().background(accent))
         Column(modifier = Modifier.weight(1f).padding(16.dp)) {
             val zoneId = ZoneId.systemDefault()
             val date = Instant.ofEpochMilli(shift.date).atZone(zoneId).toLocalDate()
@@ -1157,41 +1159,37 @@ fun ShiftItem(
             val end = Instant.ofEpochMilli(shift.endTime).atZone(zoneId).toLocalTime()
             val timeFmt = DateTimeFormatter.ofPattern(if (use24Hour) "H:mm" else "h:mm a")
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = date.format(DateTimeFormatter.ofPattern("EEE, dd MMM")), 
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (shift.isPublicHoliday) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.extraSmall
-                        ) {
-                            Text(
-                                "PH", 
-                                style = MaterialTheme.typography.labelSmall, 
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-                
-                val duration = formatter.calculateShiftDuration(shift, settings)
-                
+            val duration = formatter.calculateShiftDuration(shift, settings)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = formatter.formatDuration(duration), 
-                    style = MaterialTheme.typography.titleMedium, 
+                    text = date.format(DateTimeFormatter.ofPattern("EEE, dd MMM")),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = formatter.formatDuration(duration),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Surface(color = accent, shape = MaterialTheme.shapes.small) {
+                Text(
+                    text = ShiftPalette.label(shift),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold
                 )
             }
 
             if (isDetailed) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 if (shift.shiftType == nz.co.fordwalls.timesheet.data.model.ShiftType.WORK) {
                     Row(
                         modifier = Modifier.fillMaxWidth(), 
@@ -1216,29 +1214,11 @@ fun ShiftItem(
                         }
                     }
                 } else {
-                    val duration = formatter.calculateShiftDuration(shift)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Total", style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.6f))
-                            Text(formatter.formatDuration(duration), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Text(
-                            text = when (shift.shiftType) {
-                                nz.co.fordwalls.timesheet.data.model.ShiftType.PTO -> "Paid Time Off"
-                                nz.co.fordwalls.timesheet.data.model.ShiftType.PUBLIC_HOLIDAY -> "Public Holiday"
-                                nz.co.fordwalls.timesheet.data.model.ShiftType.SICK_LEAVE -> "Sick Leave"
-                                nz.co.fordwalls.timesheet.data.model.ShiftType.BEREAVEMENT_LEAVE -> "Bereavement Leave"
-                                nz.co.fordwalls.timesheet.data.model.ShiftType.WORK -> ""
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LocalContentColor.current.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
+                    Text(
+                        text = "Recorded leave · " + formatter.formatDuration(duration),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalContentColor.current
+                    )
                 }
             }
 
