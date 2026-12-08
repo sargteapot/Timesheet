@@ -70,6 +70,7 @@ class ShiftEntryViewModel(
                 // New shift defaults
                 if (settings.useDefaultSiteId) equipmentId = settings.defaultSiteId
                 if (settings.useDefaultNotes) notes = settings.defaultNotes
+                endTime = startTime.plusMinutes((settings.standardDayHours.coerceIn(0f, 23.99f) * 60).toLong())
                 
                 // Set correct standard hours based on initial type (usually WORK)
                 totalHours = when (shiftType) {
@@ -108,7 +109,9 @@ class ShiftEntryViewModel(
             val start = date.atTime(startTime).atZone(zoneId).toInstant().toEpochMilli()
             val end = date.atTime(endTime).atZone(zoneId).toInstant().toEpochMilli()
 
-            val otherShifts = repository.getShiftsOnDate(shiftDate, shiftId ?: 0)
+            val otherShifts = (-1L..1L).flatMap { offset ->
+                repository.getShiftsOnDate(date.plusDays(offset).atStartOfDay(zoneId).toInstant().toEpochMilli(), shiftId ?: 0)
+            }.distinctBy { it.id }
             
             // Work and leave use the same overlap rule; adjacent intervals
             // do not conflict. Normalize legacy overnight finish times.
