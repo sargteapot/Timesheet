@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -818,11 +819,15 @@ fun DashboardScreen(
                 title = { 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            painter = painterResource(id = R.drawable.app_logo),
+                            painter = painterResource(id = R.drawable.fw_timesheets_launcher),
                             contentDescription = null,
-                            modifier = Modifier.size(32.dp).padding(end = 8.dp)
+                            modifier = Modifier.size(36.dp).clip(MaterialTheme.shapes.small)
                         )
-                        Text("FW Timesheets") 
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("FW Timesheets", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text("WORK  /  TIME  /  PAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                        } 
                     }
                 },
                 actions = {
@@ -885,9 +890,9 @@ fun DashboardScreen(
         floatingActionButtonPosition = FabPosition.Center
     ) { innerPadding ->
         val periodLabel = when (settings.dashboardView) {
-            nz.co.fordwalls.timesheet.data.model.DashboardView.DAY -> "Today"
-            nz.co.fordwalls.timesheet.data.model.DashboardView.WEEK -> "This Week"
-            nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> "This Month"
+            DashboardView.DAY -> "DAY SUMMARY"
+            DashboardView.WEEK -> "WEEK SUMMARY"
+            DashboardView.MONTH -> "MONTH SUMMARY"
         }
 
         LazyColumn(
@@ -1149,11 +1154,13 @@ fun ShiftItem(
                 shape = CardDefaults.shape
             ),
         colors = CardDefaults.cardColors(
-            containerColor = backgroundColor,
-            contentColor = Color(0xFF1C1B1F) 
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface 
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(backgroundColor))
+        Column(modifier = Modifier.weight(1f).padding(16.dp)) {
             val zoneId = ZoneId.systemDefault()
             val date = Instant.ofEpochMilli(shift.date).atZone(zoneId).toLocalDate()
             val start = Instant.ofEpochMilli(shift.startTime).atZone(zoneId).toLocalTime()
@@ -1250,5 +1257,6 @@ fun ShiftItem(
                 Text(text = shift.notes, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
+    }
     }
 }
