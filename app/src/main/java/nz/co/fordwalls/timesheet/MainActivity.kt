@@ -224,6 +224,28 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onExportRecovery = { uri ->
+                                lifecycleScope.launch {
+                                    try {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val file = File(filesDir, "restore-recovery").listFiles()
+                                                ?.filter { it.extension == "xlsx" }?.maxByOrNull { it.name }
+                                                ?: error("No recovery copy exists yet")
+                                            val bytes = file.readBytes()
+                                            excelBackupManager.importFromExcelFull(java.io.ByteArrayInputStream(bytes))
+                                            val output = contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open destination")
+                                            output.use { it.write(bytes) }
+                                            val saved = contentResolver.openInputStream(uri) ?: error("Cannot verify recovery copy")
+                                            saved.use { check(it.readBytes().contentEquals(bytes)) { "Recovery copy verification failed" } }
+                                        }
+                                        android.widget.Toast.makeText(this@MainActivity, "Recovery copy verified and saved", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        android.widget.Toast.makeText(this@MainActivity, "Recovery export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
                             onImportBackup = { uri ->
                                 lifecycleScope.launch {
                                     try {
