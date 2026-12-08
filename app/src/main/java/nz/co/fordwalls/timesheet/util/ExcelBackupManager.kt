@@ -5,6 +5,8 @@ import android.util.Log
 import nz.co.fordwalls.timesheet.data.model.*
 import org.apache.poi.ss.usermodel.*
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -29,8 +31,7 @@ class ExcelBackupManager(private val context: Context) {
         settings: UserSettings,
         outputStream: OutputStream
     ) {
-        try {
-            val workbook = XSSFWorkbook()
+        XSSFWorkbook().use { workbook ->
             
             // 1. Shifts Sheet
             val shiftSheet = workbook.createSheet("Shifts")
@@ -104,7 +105,7 @@ class ExcelBackupManager(private val context: Context) {
                 "showLeaveAsDays" to settings.showLeaveAsDays.toString(),
                 "showReportTitle" to settings.showReportTitle.toString(),
                 "reportTitle" to settings.reportTitle,
-                "userSignature" to (settings.userSignature ?: ""),
+                "userSignature" to (settings.userSignature?.takeIf { it.length <= 30000 } ?: ""),
                 "workShiftColor" to settings.workShiftColor.toString(),
                 "ptoShiftColor" to settings.ptoShiftColor.toString(),
                 "holidayShiftColor" to settings.holidayShiftColor.toString(),
@@ -119,6 +120,11 @@ class ExcelBackupManager(private val context: Context) {
                 "liveModeEnabled" to settings.liveModeEnabled.toString()
             )
 
+            // Excel limits strings to 32,767 characters per cell. Preserve long
+            // signature images without truncation, using numbered settings rows.
+            settings.userSignature?.takeIf { it.length > 30000 }?.chunked(30000)
+                ?.forEachIndexed { index, part -> settingsMap["userSignaturePart_$index"] = part }
+
             settingsMap.entries.forEachIndexed { i, entry ->
                 val row = settingsSheet.createRow(i + 1)
                 row.createCell(0).setCellValue(entry.key)
@@ -126,10 +132,27 @@ class ExcelBackupManager(private val context: Context) {
             }
 
             workbook.write(outputStream)
-            workbook.close()
-        } catch (e: Exception) {
-            logE("Export failed", e)
         }
+    }
+
+    // Generate and reopen before writing to the user's selected destination.
+    // Failure propagates to the UI instead of being logged as a silent success.
+    fun createVerifiedBackup(
+        shifts: List<ShiftEntry>,
+        comments: List<PeriodComment>,
+        settings: UserSettings
+    ): ByteArray {
+        val bytes = ByteArrayOutputStream().use { output ->
+            exportToExcel(shifts, comments, settings, output)
+            output.toByteArray()
+        }
+        require(bytes.isNotEmpty()) { "Backup is empty" }
+        XSSFWorkbook(ByteArrayInputStream(bytes)).use { workbook ->
+            require(workbook.getSheet("Shifts").lastRowNum == shifts.size) { "Shift count mismatch" }
+            require(workbook.getSheet("Comments").lastRowNum == comments.size) { "Comment count mismatch" }
+            require(workbook.getSheet("Settings").lastRowNum > 0) { "Settings are missing" }
+        }
+        return bytes
     }
 
     fun importFromExcelFull(inputStream: InputStream): Triple<List<ShiftEntry>, List<PeriodComment>, UserSettings?> {
@@ -227,7 +250,10 @@ class ExcelBackupManager(private val context: Context) {
                         showLeaveAsDays = sMap["showLeaveAsDays"]?.toBoolean() ?: false,
                         showReportTitle = sMap["showReportTitle"]?.toBoolean() ?: true,
                         reportTitle = sMap["reportTitle"] ?: "Timesheet Report",
-                        userSignature = sMap["userSignature"].takeIf { it?.isNotEmpty() == true },
+                        userSignature = sMap["userSignature"]?.takeIf { it.isNotEmpty() }
+                            ?: sMap.entries.filter { it.key.startsWith("userSignaturePart_") }
+                                .sortedBy { it.key.substringAfterLast('_').toInt() }
+                                .joinToString("") { it.value }.takeIf { it.isNotEmpty() },
                         workShiftColor = sMap["workShiftColor"]?.toLongOrNull() ?: 0xFFE0E0E0,
                         ptoShiftColor = sMap["ptoShiftColor"]?.toLongOrNull() ?: 0xFFC8E6C9,
                         holidayShiftColor = sMap["holidayShiftColor"]?.toLongOrNull() ?: 0xFFBBDEFB,
