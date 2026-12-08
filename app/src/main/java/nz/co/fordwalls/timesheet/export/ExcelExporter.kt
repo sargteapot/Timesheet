@@ -63,11 +63,11 @@ class ExcelExporter {
             lastDayRow.createCell(1).setCellValue(range.second.format(DateTimeFormatter.ofPattern("dd-MMM-yyyy")))
         }
 
-        if (showEarnings && hourlyRate != null) {
+        if (showEarnings && (hourlyRate != null || settings?.payRateHistory?.isNotEmpty() == true)) {
             val (totalPay, regHours, otHours) = formatter.calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
             val earningsRow = sheet.createRow(rowNum++)
             earningsRow.createCell(0).setCellValue("Estimated Earnings:")
-            var earningsText = "$${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)"
+            var earningsText = formatter.earningsSummary(totalPay, shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
             if (otHours > 0) earningsText += " (Reg: ${String.format("%.2f", regHours)}h, OT: ${String.format("%.2f", otHours)}h)"
             earningsRow.createCell(1).setCellValue(earningsText)
         }
@@ -145,9 +145,9 @@ class ExcelExporter {
         if (showPeriod) sb.append("Period:${delimiter}${range.first.format(DateTimeFormatter.ofPattern("dd MMM yyyy"))} - ${range.second.format(DateTimeFormatter.ofPattern("dd MMM yyyy"))}\n")
         if (showLastDayOfPay) sb.append("Last day of pay:${delimiter}${range.second.format(DateTimeFormatter.ofPattern("dd-MMM-yyyy"))}\n")
 
-        if (showEarnings && hourlyRate != null) {
+        if (showEarnings && (hourlyRate != null || settings?.payRateHistory?.isNotEmpty() == true)) {
             val (totalPay, regHours, otHours) = formatter.calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
-            var earningsText = "$${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)"
+            var earningsText = formatter.earningsSummary(totalPay, shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
             if (otHours > 0) earningsText += " (Reg: ${String.format("%.2f", regHours)}h OT: ${String.format("%.2f", otHours)}h)"
             sb.append("Estimated Earnings:${delimiter}$earningsText\n")
         }

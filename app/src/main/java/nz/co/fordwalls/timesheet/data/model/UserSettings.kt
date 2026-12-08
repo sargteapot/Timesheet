@@ -33,6 +33,7 @@ data class UserSettings(
     val payPeriodType: PayPeriodType = PayPeriodType.WEEKLY,
     val payDay: Int = 1,
     val hourlyRate: Float? = null,
+    val payRateHistory: List<PayRate> = emptyList(),
     val defaultNotes: String = "",
     val defaultSiteId: String = "",
     val dashboardView: DashboardView = DashboardView.WEEK,

@@ -77,9 +77,9 @@ class PdfExporter {
             y += 15f
         }
 
-        if (showEarnings && hourlyRate != null) {
+        if (showEarnings && (hourlyRate != null || settings?.payRateHistory?.isNotEmpty() == true)) {
             val (totalPay, regHours, otHours) = formatter.calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
-            canvas.drawText("Estimated Earnings: $${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)", margin, y, paint)
+            canvas.drawText(formatter.earningsSummary(totalPay, shifts, settings ?: UserSettings(hourlyRate = hourlyRate)), margin, y, paint)
             y += 15f
             if (otHours > 0) {
                 canvas.drawText("   (Reg: ${String.format("%.2f", regHours)}h, OT: ${String.format("%.2f", otHours)}h)", margin, y, paint)

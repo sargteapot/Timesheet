@@ -31,6 +31,7 @@ fun StatsScreen(
 ) {
     val hourTrends by viewModel.hourTrends.collectAsState()
     val lifetimeStats by viewModel.lifetimeStats.collectAsState()
+    val lifetimePayNote by viewModel.lifetimePayNote.collectAsState()
     val ytdStats by viewModel.ytdStats.collectAsState()
     val topSites by viewModel.topSites.collectAsState()
     val averages by viewModel.averages.collectAsState()
@@ -74,8 +75,9 @@ fun StatsScreen(
                     }
                     if (settings.showEarningsOnDashboard) {
                         Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
-                            Text("Total Est. Pay", style = MaterialTheme.typography.labelMedium)
+                            Text(if (settings.payRateHistory.isNotEmpty() && lifetimePayNote != null) "Known earnings" else "Total est. pay", style = MaterialTheme.typography.labelMedium)
                             Text("$${String.format("%.2f", lifetimeStats.second)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            lifetimePayNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }

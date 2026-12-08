@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                             shifts = shiftsForReport,
                             totalHours = totalHours,
                             estimatedPay = totalPay.toFloat(),
+                            earningsDescription = formatter.earningsSummary(totalPay, shiftsForReport, settingsFlowState),
                             regHours = regHours.toFloat(),
                             otHours = otHours.toFloat(),
                             showPeriod = settingsFlowState.showPeriod,
@@ -660,6 +661,10 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Advanced Stats State Flows
+    val lifetimePayNote: StateFlow<String?> = combine(repository.allShifts, settings) { shifts, prefs ->
+        TimesheetFormatter().payCoverageNote(shifts, prefs)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val lifetimeStats: StateFlow<Pair<Float, Float>> = combine(repository.allShifts, settings) { shifts, userSettings ->
         val formatter = TimesheetFormatter()
         val totalMinutes = shifts.sumOf { formatter.calculateShiftDuration(it, userSettings).toMinutes() }
@@ -953,9 +958,9 @@ fun DashboardScreen(
                             val trendsText = if (settings.showHourTrends && hourTrends.isNotEmpty()) {
                                 ", including a trend chart of previous periods"
                             } else ""
-                            val earningsText = if (settings.showEarningsOnDashboard && settings.hourlyRate != null) {
+                            val earningsText = if (settings.showEarningsOnDashboard) {
                                 val earnings = formatter.calculateDetailedPay(shifts, settings).first
-                                ", estimated pay ${String.format("%.2f", earnings)} dollars"
+                                ", " + formatter.earningsSummary(earnings, shifts, settings)
                             } else ""
                             
                             contentDescription = "Summary for $periodLabel: ${formatter.formatDurationExtended(totalHours)} total hours$earningsText$trendsText"
@@ -977,10 +982,11 @@ fun DashboardScreen(
                             if (hourlyExtra > 0) Text("${settings.hourlyAllowanceLabel}: $${String.format("%.2f", hourlyExtra)}", style = MaterialTheme.typography.bodyMedium)
                             if (toolExtra > 0) Text("Tool allowance: $${String.format("%.2f", toolExtra)}", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "Est. Pay: $${String.format("%.2f", totalPay)}",
+                                text = (if (settings.payRateHistory.isNotEmpty() && formatter.payCoverageNote(shifts, settings) != null) "Known earnings: " else "Est. pay: ") + "$" + String.format("%.2f", totalPay),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.secondary
                             )
+                            formatter.payCoverageNote(shifts, settings)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                             if (otHours > 0) {
                                 Text(
                                     text = "Reg: ${String.format("%.1f", regHours)}h | OT: ${String.format("%.1f", otHours)}h",
