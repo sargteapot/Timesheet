@@ -36,7 +36,7 @@ class ExcelBackupManager(private val context: Context) {
             // 1. Shifts Sheet
             val shiftSheet = workbook.createSheet("Shifts")
             val headerRow = shiftSheet.createRow(0)
-            val headers = listOf("ID", "Date", "Start", "Finish", "Break", "Notes", "Type", "Override", "Expense", "Night", "CallOut", "Live", "SiteID", "PublicHoliday", "DateEpochMs", "StartEpochMs", "FinishEpochMs", "SiteIsNull")
+            val headers = listOf("ID", "Date", "Start", "Finish", "Break", "Notes", "Type", "Override", "Expense", "Night", "CallOut", "Live", "SiteID", "PublicHoliday", "DateEpochMs", "StartEpochMs", "FinishEpochMs", "SiteIsNull", "OverrideIsNull")
             headers.forEachIndexed { i, h -> headerRow.createCell(i).setCellValue(h) }
 
             shifts.forEachIndexed { i, shift ->
@@ -48,7 +48,7 @@ class ExcelBackupManager(private val context: Context) {
                 row.createCell(4).setCellValue(shift.unpaidBreakMinutes.toDouble())
                 row.createCell(5).setCellValue(shift.notes)
                 row.createCell(6).setCellValue(shift.shiftType.name)
-                row.createCell(7).setCellValue(shift.totalHoursOverride?.toDouble() ?: -1.0)
+                row.createCell(7).setCellValue(shift.totalHoursOverride?.toString() ?: "-1")
                 row.createCell(8).setCellValue(shift.expenseAmount.toDouble())
                 row.createCell(9).setCellValue(if (shift.nightShiftAllowance) 1.0 else 0.0)
                 row.createCell(10).setCellValue(if (shift.callOutRounded) 1.0 else 0.0)
@@ -59,6 +59,7 @@ class ExcelBackupManager(private val context: Context) {
                 row.createCell(15).setCellValue(shift.startTime.toString())
                 row.createCell(16).setCellValue(shift.endTime.toString())
                 row.createCell(17).setCellValue(if (shift.equipmentId == null) 1.0 else 0.0)
+                row.createCell(18).setCellValue(if (shift.totalHoursOverride == null) 1.0 else 0.0)
             }
 
             // 2. Comments Sheet
@@ -112,6 +113,7 @@ class ExcelBackupManager(private val context: Context) {
                 "showReportTitle" to settings.showReportTitle.toString(),
                 "reportTitle" to settings.reportTitle,
                 "userSignature" to (settings.userSignature?.takeIf { it.length <= 30000 } ?: ""),
+                "userSignatureIsNull" to (settings.userSignature == null).toString(),
                 "workShiftColor" to settings.workShiftColor.toString(),
                 "ptoShiftColor" to settings.ptoShiftColor.toString(),
                 "holidayShiftColor" to settings.holidayShiftColor.toString(),
@@ -154,6 +156,11 @@ class ExcelBackupManager(private val context: Context) {
                 row.createCell(1).setCellValue(entry.value)
             }
 
+            val manifest = workbook.createSheet("BackupInfo")
+            manifest.createRow(0).apply { createCell(0).setCellValue("Format"); createCell(1).setCellValue("TimeSheet-2") }
+            manifest.createRow(1).apply { createCell(0).setCellValue("Shifts"); createCell(1).setCellValue(shifts.size.toDouble()) }
+            manifest.createRow(2).apply { createCell(0).setCellValue("Comments"); createCell(1).setCellValue(comments.size.toDouble()) }
+            manifest.createRow(3).apply { createCell(0).setCellValue("Settings"); createCell(1).setCellValue(settingsMap.size.toDouble()) }
             workbook.write(outputStream)
         }
     }
@@ -215,7 +222,9 @@ class ExcelBackupManager(private val context: Context) {
                         unpaidBreakMinutes = getCellValueAsString(row.getCell(4), evaluator).toDouble().toInt(),
                         notes = getCellValueAsString(row.getCell(5), evaluator),
                         shiftType = ShiftType.valueOf(getCellValueAsString(row.getCell(6), evaluator)),
-                        totalHoursOverride = getCellValueAsString(row.getCell(7), evaluator).toFloat().takeIf { it >= 0 },
+                        totalHoursOverride = if (getCellValueAsString(shiftSheet.getRow(0).getCell(18), evaluator) == "OverrideIsNull") {
+                            if (cell(18) == "1") null else cell(7).toFloat()
+                        } else cell(7).toFloat().takeIf { it >= 0 },
                         expenseAmount = getCellValueAsString(row.getCell(8), evaluator).toFloatOrNull() ?: 0.0f,
                         nightShiftAllowance = getCellValueAsString(row.getCell(9), evaluator).toDouble() == 1.0,
                         callOutRounded = getCellValueAsString(row.getCell(10), evaluator).toDouble() == 1.0,
@@ -226,27 +235,36 @@ class ExcelBackupManager(private val context: Context) {
             }
 
             // Parse Comments
-            val commentSheet = workbook.getSheet("Comments")
-            if (commentSheet != null) {
+            val commentSheet = requireNotNull(workbook.getSheet("Comments")) { "Comments sheet missing" }
+            run {
                 for (i in 1..commentSheet.lastRowNum) {
-                    val row = commentSheet.getRow(i) ?: continue
+                    val row = requireNotNull(commentSheet.getRow(i)) { "Missing comment row $i" }
                     val pid = getCellValueAsString(row.getCell(0), evaluator)
                     val comm = getCellValueAsString(row.getCell(1), evaluator)
-                    if (pid.isNotEmpty()) comments.add(PeriodComment(pid, comm))
+                    require(pid.isNotEmpty()) { "Missing comment ID" }
+                    comments.add(PeriodComment(pid, comm))
                 }
             }
 
             // Parse Settings
-            val settingsSheet = workbook.getSheet("Settings")
-            if (settingsSheet != null) {
+            val settingsSheet = requireNotNull(workbook.getSheet("Settings")) { "Settings sheet missing" }
+            run {
                 val sMap = mutableMapOf<String, String>()
                 for (i in 1..settingsSheet.lastRowNum) {
-                    val row = settingsSheet.getRow(i) ?: continue
+                    val row = requireNotNull(settingsSheet.getRow(i)) { "Missing settings row $i" }
                     val k = getCellValueAsString(row.getCell(0), evaluator)
                     val v = getCellValueAsString(row.getCell(1), evaluator)
+                    require(k.isNotEmpty() && !sMap.containsKey(k)) { "Invalid or duplicate setting" }
                     sMap[k] = v
                 }
                 
+                require(sMap.isNotEmpty()) { "Settings are empty" }
+                workbook.getSheet("BackupInfo")?.let { manifest ->
+                    require(getCellValueAsString(manifest.getRow(0).getCell(1), evaluator) == "TimeSheet-2") { "Unsupported backup format" }
+                    require(getCellValueAsString(manifest.getRow(1).getCell(1), evaluator).toInt() == shifts.size) { "Shift count mismatch" }
+                    require(getCellValueAsString(manifest.getRow(2).getCell(1), evaluator).toInt() == comments.size) { "Comment count mismatch" }
+                    require(getCellValueAsString(manifest.getRow(3).getCell(1), evaluator).toInt() == sMap.size) { "Settings count mismatch" }
+                }
                 if (sMap.isNotEmpty()) {
                     settings = UserSettings(
                         userName = sMap["userName"] ?: "",
@@ -280,10 +298,10 @@ class ExcelBackupManager(private val context: Context) {
                         showLeaveAsDays = sMap["showLeaveAsDays"]?.toBoolean() ?: false,
                         showReportTitle = sMap["showReportTitle"]?.toBoolean() ?: true,
                         reportTitle = sMap["reportTitle"] ?: "Timesheet Report",
-                        userSignature = sMap["userSignature"]?.takeIf { it.isNotEmpty() }
+                        userSignature = if (sMap["userSignatureIsNull"] == "true") null else sMap["userSignature"]?.takeIf { it.isNotEmpty() }
                             ?: sMap.entries.filter { it.key.startsWith("userSignaturePart_") }
                                 .sortedBy { it.key.substringAfterLast('_').toInt() }
-                                .joinToString("") { it.value }.takeIf { it.isNotEmpty() },
+                                .joinToString("") { it.value }.takeIf { it.isNotEmpty() || sMap["userSignatureIsNull"] == "false" },
                         workShiftColor = sMap["workShiftColor"]?.toLongOrNull() ?: 0xFFE0E0E0,
                         ptoShiftColor = sMap["ptoShiftColor"]?.toLongOrNull() ?: 0xFFC8E6C9,
                         holidayShiftColor = sMap["holidayShiftColor"]?.toLongOrNull() ?: 0xFFBBDEFB,
@@ -318,6 +336,7 @@ class ExcelBackupManager(private val context: Context) {
             }
 
         }
+        require(comments.map { it.periodId }.distinct().size == comments.size) { "Duplicate comment IDs" }
         require(shifts.map { it.id }.filter { it != 0L }.distinct().size == shifts.count { it.id != 0L }) { "Duplicate shift IDs" }
 
         return Triple(shifts, comments, settings)
