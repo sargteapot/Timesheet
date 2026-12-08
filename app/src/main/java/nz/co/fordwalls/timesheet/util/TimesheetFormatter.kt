@@ -126,10 +126,11 @@ class TimesheetFormatter {
         val start = Instant.ofEpochMilli(shift.startTime)
         var end = Instant.ofEpochMilli(shift.endTime)
         if (end.isBefore(start)) {
-            end = end.plus(Duration.ofDays(1))
+            end = end.atZone(zoneId).plusDays(1).toInstant()
         }
 
-        var duration = Duration.between(start, end).minusMinutes(shift.unpaidBreakMinutes.toLong())
+        var duration = Duration.between(start, end).minusMinutes(shift.unpaidBreakMinutes.coerceAtLeast(0).toLong())
+        if (duration.isNegative) duration = Duration.ZERO
 
         // Handle Call-Out rounding if applicable
         if (shift.callOutRounded && settings != null) {
@@ -166,11 +167,14 @@ class TimesheetFormatter {
         var otHours = 0.0
 
         if (settings.overtimeThresholdEnabled) {
-            val threshold = settings.weeklyOvertimeHours.toDouble()
-            if (totalHours > threshold) {
-                regHours = threshold
-                otHours = totalHours - threshold
-            }
+            val threshold = settings.weeklyOvertimeHours.toDouble().coerceAtLeast(0.0)
+            val startDay = java.time.DayOfWeek.valueOf(settings.weekStartDay.name)
+            val weeklyHours = shifts.groupBy {
+                Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate()
+                    .with(java.time.temporal.TemporalAdjusters.previousOrSame(startDay))
+            }.values.map { week -> week.sumOf { calculateShiftDuration(it, settings).toMinutes() } / 60.0 }
+            otHours = weeklyHours.sumOf { (it - threshold).coerceAtLeast(0.0) }
+            regHours = totalHours - otHours
         }
 
         val pay = (regHours * baseRate) + (otHours * baseRate * settings.overtimeMultiplier.toDouble()) + totalExpenses + totalAllowances

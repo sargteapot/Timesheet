@@ -39,6 +39,8 @@ import androidx.lifecycle.ViewModel
 import androidx.room.withTransaction
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -69,6 +71,14 @@ class MainActivity : ComponentActivity() {
     private val userPrefs by lazy { UserPreferencesRepository(this) }
     private val excelBackupManager by lazy { ExcelBackupManager(this) }
 
+    private val liveViewModel: LiveShiftViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                LiveShiftViewModel(repository, userPrefs) as T
+        }
+    }
+
     private val mainViewModel: MainViewModel by viewModels {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -82,6 +92,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         checkForAppUpdate(false)
+        scheduleLocalBackups()
         
         setContent {
             val settings by userPrefs.userSettingsFlow.collectAsState(initial = UserSettings())
@@ -125,13 +136,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     is Screen.LiveShift -> {
-                        val liveViewModel = remember { LiveShiftViewModel(repository, userPrefs) }
                         LiveShiftScreen(
                             viewModel = liveViewModel,
                             use24Hour = settings.use24HourFormat,
                             useTextInput = settings.useTextInputForDateTime,
                             showCallOut = settings.entryShowCallOut,
-                            showMealAllowance = settings.entryShowMealExpense,
+                            showMealAllowance = settings.entryShowNightAllowance,
                             onBack = { currentScreen = Screen.Dashboard }
                         )
                     }
@@ -198,6 +208,7 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             onBack = { currentScreen = Screen.Dashboard },
                             onCheckUpdate = { checkForAppUpdate(true) },
+                            onExportAutomatic = { uri -> exportAutomaticBackup(uri) },
                             onExportBackup = { uri ->
                                 lifecycleScope.launch {
                                     try {
@@ -312,6 +323,73 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    // Private daily recovery snapshots. No network upload and no destructive cleanup
+    // until a newly generated workbook has been verified and written atomically.
+    private fun scheduleLocalBackups() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val dir = File(filesDir, "automatic-backups").apply { mkdirs() }
+                            val target = File(dir, "daily-${LocalDate.now()}.xlsx")
+                            if (!target.exists()) {
+                                val snapshot = AppDatabase.getDatabase(this@MainActivity).withTransaction {
+                                    Triple(repository.allShifts.first(), repository.getAllComments(), userPrefs.userSettingsFlow.first())
+                                }
+                                if (snapshot.first.isNotEmpty()) {
+                                    val bytes = excelBackupManager.createVerifiedBackup(snapshot.first, snapshot.second, snapshot.third)
+                                    val atomic = android.util.AtomicFile(target)
+                                    val stream = atomic.startWrite()
+                                    try {
+                                        stream.write(bytes)
+                                        atomic.finishWrite(stream)
+                                    } catch (e: Exception) {
+                                        atomic.failWrite(stream)
+                                        throw e
+                                    }
+                                    check(atomic.readFully().contentEquals(bytes))
+                                    dir.listFiles()?.filter { it.name.matches(Regex("daily-[0-9-]+\\.xlsx")) }
+                                        ?.sortedByDescending { it.name }?.drop(14)?.forEach { it.delete() }
+                                }
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.e("FW Timesheets", "Automatic backup failed", e)
+                        } catch (e: LinkageError) {
+                            android.util.Log.e("FW Timesheets", "Automatic backup unavailable", e)
+                        }
+                    }
+                    kotlinx.coroutines.delay(300000)
+                }
+            }
+        }
+    }
+
+    private fun exportAutomaticBackup(uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val latest = File(filesDir, "automatic-backups").listFiles()
+                        ?.filter { it.extension == "xlsx" }?.maxByOrNull { it.name }
+                        ?: error("No automatic backup yet")
+                    val bytes = latest.readBytes()
+                    excelBackupManager.importFromExcelFull(java.io.ByteArrayInputStream(bytes))
+                    val output = contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open destination")
+                    output.use { it.write(bytes) }
+                    val saved = contentResolver.openInputStream(uri) ?: error("Cannot verify destination")
+                    saved.use { check(it.readBytes().contentEquals(bytes)) }
+                }
+                android.widget.Toast.makeText(this@MainActivity, "Automatic backup exported and verified", android.widget.Toast.LENGTH_LONG).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, "Automatic backup export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -507,7 +585,7 @@ class MainViewModel(
         val range = payPeriodCalculator.getPayPeriodRange(refDate, userSettings)
         val zoneId = ZoneId.systemDefault()
         val start = range.first.atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val end = range.second.atTime(23, 59, 59).atZone(zoneId).toInstant().toEpochMilli()
+        val end = range.second.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
         repository.getShiftsBetween(start, end)
     }.flatMapLatest { it }
      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -542,9 +620,9 @@ class MainViewModel(
             }
             val range = payPeriodCalculator.getPayPeriodRange(periodRefDate, userSettings)
             val start = range.first.atStartOfDay(zoneId).toInstant().toEpochMilli()
-            val end = range.second.atTime(23, 59, 59).atZone(zoneId).toInstant().toEpochMilli()
+            val end = range.second.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
             
-            val periodShifts = shifts.filter { it.date in start..end }
+            val periodShifts = shifts.filter { it.date in start..end && it.shiftType == ShiftType.WORK }
             val totalMinutes = periodShifts.fold(0L) { acc, shift ->
                 acc + formatter.calculateShiftDuration(shift, userSettings).toMinutes()
             }
@@ -589,10 +667,10 @@ class MainViewModel(
     val phWorkedCount: StateFlow<Int> = repository.allShifts.map { shifts ->
         val currentYear = LocalDate.now().year
         val zoneId = ZoneId.systemDefault()
-        shifts.count { 
-            it.isPublicHoliday && 
-            Instant.ofEpochMilli(it.date).atZone(zoneId).year == currentYear 
-        }
+        shifts.filter {
+            it.shiftType == ShiftType.WORK && it.isPublicHoliday &&
+            Instant.ofEpochMilli(it.date).atZone(zoneId).year == currentYear
+        }.map { Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate() }.distinct().size
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val topSites: StateFlow<List<Pair<String, Int>>> = repository.allShifts.map { shifts ->
@@ -705,7 +783,7 @@ fun DashboardScreen(
     
     var showDatePicker by remember { mutableStateOf(false) }
 
-    var localComment by remember(periodComment?.periodId) { 
+    var localComment by remember(range.first, periodComment?.comment) { 
         mutableStateOf(periodComment?.comment ?: "") 
     }
 
@@ -720,7 +798,7 @@ fun DashboardScreen(
                             contentDescription = null,
                             modifier = Modifier.size(32.dp).padding(end = 8.dp)
                         )
-                        Text("Timesheet") 
+                        Text("FW Timesheets") 
                     }
                 },
                 actions = {
@@ -737,7 +815,7 @@ fun DashboardScreen(
             )
         },
         floatingActionButton = {
-            val liveShift by viewModel.liveShift.collectAsState()
+            val trackingActive = settings.liveShiftActiveStatus != LiveStatus.OFF_DUTY
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -754,24 +832,24 @@ fun DashboardScreen(
                 }
 
                 // Right Side: Show Live Mode toggle or Tracker link
-                if (settings.liveModeEnabled) {
+                if (settings.liveModeEnabled || trackingActive) {
                     ExtendedFloatingActionButton(
                         onClick = onOpenLive,
                         icon = { 
-                            if (liveShift != null) {
+                            if (trackingActive) {
                                 Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary)
                             } else {
                                 Icon(Icons.Default.PlayArrow, null)
                             }
                         },
                         text = { 
-                            if (liveShift != null) {
+                            if (trackingActive) {
                                 Text("Tracking Active")
                             } else {
                                 Text("Start Live")
                             }
                         },
-                        containerColor = if (liveShift != null) {
+                        containerColor = if (trackingActive) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant

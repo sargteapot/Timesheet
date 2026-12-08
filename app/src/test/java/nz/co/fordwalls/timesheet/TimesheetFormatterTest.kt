@@ -22,6 +22,31 @@ class TimesheetFormatterTest {
     }
 
     @Test
+    fun weeklyOvertimeResetsEachWeek() {
+        val first = LocalDate.of(2026, 5, 11)
+        val shifts = (0..1).flatMap { week ->
+            (0..4).map { day ->
+                val date = first.plusWeeks(week.toLong()).plusDays(day.toLong())
+                ShiftEntry(date = date.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                    startTime = date.atTime(6, 0).atZone(zoneId).toInstant().toEpochMilli(),
+                    endTime = date.atTime(14, 0).atZone(zoneId).toInstant().toEpochMilli())
+            }
+        }
+        val result = formatter.calculateDetailedPay(shifts, nz.co.fordwalls.timesheet.data.model.UserSettings(
+            hourlyRate = 30f, overtimeThresholdEnabled = true, weeklyOvertimeHours = 40f))
+        assertEquals(2400.0, result.first, 0.001)
+        assertEquals(80.0, result.second, 0.001)
+        assertEquals(0.0, result.third, 0.001)
+    }
+
+    @Test
+    fun excessiveBreakNeverCreatesNegativeHours() {
+        val start = LocalDate.of(2026, 5, 11).atTime(8, 0).atZone(zoneId).toInstant().toEpochMilli()
+        val shift = ShiftEntry(date = start, startTime = start, endTime = start + 3600000L, unpaidBreakMinutes = 120)
+        assertEquals(Duration.ZERO, formatter.calculateShiftDuration(shift))
+    }
+
+    @Test
     fun testFormatPlaintext() {
         val date = LocalDate.of(2026, 5, 12)
         val startTime = date.atTime(6, 30).atZone(zoneId).toInstant().toEpochMilli()

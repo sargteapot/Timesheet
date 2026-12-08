@@ -30,6 +30,23 @@ class LiveShiftViewModel(
     val elapsedTime: State<Long> = _elapsedTime
 
     private var timerJob: Job? = null
+    var ready by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+
+    private fun validTransition(timestamp: Long): Boolean {
+        if (!ready || busy) return false
+        val earliest = if (_status.value == LiveStatus.OFF_DUTY) 0L else lastStatusChangeTime
+        if (timestamp < earliest || timestamp > System.currentTimeMillis() + 60000) {
+            errorMessage = "Choose a time between the last status change and now."
+            return false
+        }
+        errorMessage = null
+        return true
+    }
     
     // For Dialogs
     var showStartDialog by mutableStateOf(false)
@@ -58,6 +75,7 @@ class LiveShiftViewModel(
             hasMealAllowance = settings.liveShiftHasMealAllowance
             notes = settings.liveShiftNotes
             
+            ready = true
             if (_status.value != LiveStatus.OFF_DUTY) {
                 startTimer()
             }
@@ -65,6 +83,7 @@ class LiveShiftViewModel(
     }
 
     fun startOnDuty(timestamp: Long = System.currentTimeMillis()) {
+        if (_status.value == LiveStatus.ON_DUTY || !validTransition(timestamp)) return
         stopTimer()
         
         viewModelScope.launch {
@@ -108,6 +127,7 @@ class LiveShiftViewModel(
     }
 
     fun startRest(timestamp: Long = System.currentTimeMillis()) {
+        if (_status.value != LiveStatus.ON_DUTY || !validTransition(timestamp)) return
         stopTimer()
         
         viewModelScope.launch {
@@ -126,6 +146,8 @@ class LiveShiftViewModel(
     }
 
     fun endShift(timestamp: Long = System.currentTimeMillis(), onSuccess: () -> Unit) {
+        if (_status.value == LiveStatus.OFF_DUTY || !validTransition(timestamp)) return
+        busy = true
         stopTimer()
         
         viewModelScope.launch {
@@ -138,7 +160,7 @@ class LiveShiftViewModel(
 
             // Compile and save
             val shift = ShiftEntry(
-                date = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                date = Instant.ofEpochMilli(liveStartTime).atZone(ZoneId.systemDefault()).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
                 startTime = liveStartTime,
                 endTime = timestamp,
                 unpaidBreakMinutes = (finalAccumulatedBreak / (1000 * 60)).toInt(),
@@ -147,7 +169,17 @@ class LiveShiftViewModel(
                 callOutRounded = isCallOut,
                 nightShiftAllowance = hasMealAllowance
             )
-            repository.insertShift(shift)
+            try {
+                repository.insertShift(shift)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                busy = false
+                throw e
+            } catch (e: Exception) {
+                busy = false
+                errorMessage = "Could not save shift. Try again."
+                startTimer()
+                return@launch
+            }
 
             // Reset Live State
             userPrefs.updateSettings(settings.copy(
@@ -161,6 +193,12 @@ class LiveShiftViewModel(
             ))
 
             _status.value = LiveStatus.OFF_DUTY
+            liveStartTime = 0L
+            lastStatusChangeTime = 0L
+            accumulatedBreakMs = 0L
+            isCallOut = false
+            hasMealAllowance = false
+            busy = false
             notes = ""
             onSuccess()
         }
@@ -170,7 +208,7 @@ class LiveShiftViewModel(
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (true) {
-                _elapsedTime.longValue = System.currentTimeMillis() - lastStatusChangeTime
+                _elapsedTime.longValue = (System.currentTimeMillis() - lastStatusChangeTime).coerceAtLeast(0L)
                 delay(1000)
             }
         }

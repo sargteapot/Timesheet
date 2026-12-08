@@ -182,14 +182,15 @@ fun ShiftEntryScreen(
                 )
             }
 
+            viewModel.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { 
                 viewModel.equipmentId = localSiteId
                 viewModel.notes = localNotes
-                if (localBreak.toIntOrNull() != null) viewModel.unpaidBreakMinutes = localBreak
-                if (localTotalOverride.toFloatOrNull() != null) viewModel.totalHours = localTotalOverride
-                if (localExpense.toFloatOrNull() != null) viewModel.expenseAmount = localExpense
+                viewModel.unpaidBreakMinutes = localBreak.ifBlank { "0" }
+                viewModel.totalHours = localTotalOverride
+                viewModel.expenseAmount = localExpense.ifBlank { "0" }
                 viewModel.saveShift(onSaved) 
-            }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) { Text("Save Shift") }
+            }, enabled = !viewModel.saving, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) { Text(if (viewModel.saving) "Saving…" else "Save Shift") }
 
             if (showDeleteConfirm) {
                 AlertDialog(onDismissRequest = { showDeleteConfirm = false }, title = { Text("Delete Shift?") }, text = { Text("Are you sure you want to delete this shift entry? This cannot be undone.") }, confirmButton = { TextButton(onClick = { viewModel.deleteShift(onDeleted); showDeleteConfirm = false }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } }, dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } })
@@ -198,8 +199,8 @@ fun ShiftEntryScreen(
     }
 
     if (showDatePicker) {
-        val dpState = rememberDatePickerState(initialSelectedDateMillis = viewModel.date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
-        DatePickerDialog(onDismissRequest = { showDatePicker = false }, confirmButton = { TextButton(onClick = { dpState.selectedDateMillis?.let { viewModel.date = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }; showDatePicker = false }) { Text("OK") } }) { DatePicker(state = dpState) }
+        val dpState = rememberDatePickerState(initialSelectedDateMillis = viewModel.date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(onDismissRequest = { showDatePicker = false }, confirmButton = { TextButton(onClick = { dpState.selectedDateMillis?.let { viewModel.date = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() }; showDatePicker = false }) { Text("OK") } }) { DatePicker(state = dpState) }
     }
 
     if (showStartTimePicker) {

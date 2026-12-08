@@ -53,10 +53,12 @@ fun LiveShiftScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .then(Modifier)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(32.dp)
         ) {
+            viewModel.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             // Large Segment Timer
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -89,7 +91,7 @@ fun LiveShiftScreen(
                     viewModel.showStartDialog = true 
                 },
                 modifier = Modifier.fillMaxWidth().height(80.dp),
-                enabled = status != LiveStatus.ON_DUTY,
+                enabled = viewModel.ready && !viewModel.busy && status != LiveStatus.ON_DUTY,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Default.PlayArrow, null)
@@ -103,7 +105,7 @@ fun LiveShiftScreen(
                     viewModel.showRestDialog = true 
                 },
                 modifier = Modifier.fillMaxWidth().height(80.dp),
-                enabled = status == LiveStatus.ON_DUTY,
+                enabled = viewModel.ready && !viewModel.busy && status == LiveStatus.ON_DUTY,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Icon(Icons.Default.Coffee, null)
@@ -117,7 +119,7 @@ fun LiveShiftScreen(
                     viewModel.showEndDialog = true 
                 },
                 modifier = Modifier.fillMaxWidth().height(80.dp),
-                enabled = status != LiveStatus.OFF_DUTY,
+                enabled = viewModel.ready && !viewModel.busy && status != LiveStatus.OFF_DUTY,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) {
                 Icon(Icons.Default.Stop, null)
@@ -128,7 +130,7 @@ fun LiveShiftScreen(
             Button(
                 onClick = { viewModel.showNotesDialog = true },
                 modifier = Modifier.fillMaxWidth().height(80.dp),
-                enabled = status != LiveStatus.OFF_DUTY,
+                enabled = viewModel.ready && !viewModel.busy && status != LiveStatus.OFF_DUTY,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
             ) {
                 Icon(Icons.Default.EditNote, null)
@@ -169,7 +171,7 @@ fun LiveShiftScreen(
                     if (showMealAllowance) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = viewModel.hasMealAllowance, onCheckedChange = { viewModel.hasMealAllowance = it })
-                            Text("Meal Allowance")
+                            Text("Night Allowance")
                         }
                     }
                 }

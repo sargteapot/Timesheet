@@ -42,6 +42,8 @@ class SettingsViewModel(
     var weeklyOvertimeHours by mutableStateOf("")
     var overtimeMultiplier by mutableStateOf("")
 
+    private var initialized = false
+
     init {
         // Initial load of UI state from DataStore
         viewModelScope.launch {
@@ -65,28 +67,30 @@ class SettingsViewModel(
         nightShiftAllowanceAmount = settings.nightShiftAllowanceAmount.toString()
         weeklyOvertimeHours = settings.weeklyOvertimeHours.toString()
         overtimeMultiplier = settings.overtimeMultiplier.toString()
+        initialized = true
     }
 
     fun persistSettings() {
+        if (!initialized) return
         viewModelScope.launch {
             // Get the absolute latest data from DataStore to ensure toggles/colors are preserved
             val latestSettings = repository.userSettingsFlow.first()
             
             val updated = latestSettings.copy(
                 userName = userName,
-                hourlyRate = hourlyRate.toFloatOrNull(),
+                hourlyRate = if (hourlyRate.isBlank()) null else hourlyRate.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.hourlyRate,
                 reportTitle = reportTitle,
                 defaultSiteId = defaultSiteId,
                 defaultNotes = defaultNotes,
-                ptoStandardHours = ptoStandardHours.toFloatOrNull() ?: 8f,
-                holidayStandardHours = holidayStandardHours.toFloatOrNull() ?: 8f,
-                sickStandardHours = sickStandardHours.toFloatOrNull() ?: 8f,
-                bereavementStandardHours = bereavementStandardHours.toFloatOrNull() ?: 8f,
-                standardDayHours = standardWorkHours.toFloatOrNull() ?: 8f,
-                callOutMinimumHours = callOutMinimumHours.toFloatOrNull() ?: 3f,
-                nightShiftAllowanceAmount = nightShiftAllowanceAmount.toFloatOrNull() ?: 30f,
-                weeklyOvertimeHours = weeklyOvertimeHours.toFloatOrNull() ?: 40f,
-                overtimeMultiplier = overtimeMultiplier.toFloatOrNull() ?: 1.5f
+                ptoStandardHours = ptoStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.ptoStandardHours,
+                holidayStandardHours = holidayStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.holidayStandardHours,
+                sickStandardHours = sickStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.sickStandardHours,
+                bereavementStandardHours = bereavementStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.bereavementStandardHours,
+                standardDayHours = standardWorkHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.standardDayHours,
+                callOutMinimumHours = callOutMinimumHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.callOutMinimumHours,
+                nightShiftAllowanceAmount = nightShiftAllowanceAmount.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.nightShiftAllowanceAmount,
+                weeklyOvertimeHours = weeklyOvertimeHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.weeklyOvertimeHours,
+                overtimeMultiplier = overtimeMultiplier.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.overtimeMultiplier
             )
             repository.updateSettings(updated)
         }
