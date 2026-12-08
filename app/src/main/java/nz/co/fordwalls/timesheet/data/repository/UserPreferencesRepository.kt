@@ -18,6 +18,7 @@ class UserPreferencesRepository(private val context: Context) {
         val WEEK_START_DAY = stringPreferencesKey("week_start_day")
         val PAY_PERIOD_TYPE = stringPreferencesKey("pay_period_type")
         val PAY_DAY = intPreferencesKey("pay_day")
+        val PAY_PERIOD_ANCHOR = stringPreferencesKey("pay_period_anchor")
         val HOURLY_RATE = floatPreferencesKey("hourly_rate")
         val PAY_RATE_HISTORY = stringPreferencesKey("pay_rate_history")
         val DEFAULT_NOTES = stringPreferencesKey("default_notes")
@@ -100,6 +101,7 @@ class UserPreferencesRepository(private val context: Context) {
                     PayPeriodType.valueOf(preferences[PreferencesKeys.PAY_PERIOD_TYPE] ?: PayPeriodType.WEEKLY.name)
                 } catch (e: Exception) { PayPeriodType.WEEKLY },
                 payDay = preferences[PreferencesKeys.PAY_DAY] ?: 1,
+                payPeriodAnchor = preferences[PreferencesKeys.PAY_PERIOD_ANCHOR] ?: "",
                 hourlyRate = preferences[PreferencesKeys.HOURLY_RATE],
                 payRateHistory = PayRateHistory.decode(preferences[PreferencesKeys.PAY_RATE_HISTORY] ?: ""),
                 defaultNotes = preferences[PreferencesKeys.DEFAULT_NOTES] ?: "",
@@ -179,6 +181,7 @@ class UserPreferencesRepository(private val context: Context) {
             preferences[PreferencesKeys.WEEK_START_DAY] = settings.weekStartDay.name
             preferences[PreferencesKeys.PAY_PERIOD_TYPE] = settings.payPeriodType.name
             preferences[PreferencesKeys.PAY_DAY] = settings.payDay
+            preferences[PreferencesKeys.PAY_PERIOD_ANCHOR] = settings.payPeriodAnchor
             preferences[PreferencesKeys.DEFAULT_NOTES] = settings.defaultNotes
             preferences[PreferencesKeys.DEFAULT_SITE_ID] = settings.defaultSiteId
             preferences[PreferencesKeys.DASHBOARD_VIEW] = settings.dashboardView.name

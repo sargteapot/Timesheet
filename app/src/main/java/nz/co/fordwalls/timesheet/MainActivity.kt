@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             reportTitle = settingsFlowState.reportTitle,
                             userSignature = settingsFlowState.userSignature,
                             onBack = { currentScreen = Screen.Dashboard },
-                            onExport = { type -> shareExport(type, shiftsForReport, screen.range, settingsFlowState, screen.comment) },
+                            onExport = { type -> shareExport(type, shiftsForReport, screen.range, settingsFlowState, if (settingsFlowState.showPeriodComments) screen.comment else "") },
                             onExportPng = { bitmap -> shareBitmap(bitmap, settingsFlowState, screen.range) }
                         )
                     }
@@ -634,11 +634,7 @@ class MainViewModel(
         val zoneId = ZoneId.systemDefault()
         val formatter = TimesheetFormatter()
         for (i in 0 until 4) {
-            val periodRefDate = when (userSettings.dashboardView) {
-                nz.co.fordwalls.timesheet.data.model.DashboardView.DAY -> refDate.minusDays(i.toLong())
-                nz.co.fordwalls.timesheet.data.model.DashboardView.WEEK -> refDate.minusWeeks(i.toLong())
-                nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> refDate.minusMonths(i.toLong())
-            }
+            val periodRefDate = payPeriodCalculator.offsetPeriod(refDate, userSettings, -i)
             val range = payPeriodCalculator.getPayPeriodRange(periodRefDate, userSettings)
             val start = range.first.atStartOfDay(zoneId).toInstant().toEpochMilli()
             val end = range.second.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
@@ -655,6 +651,7 @@ class MainViewModel(
                     "W$weekOfYear"
                 }
                 nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> range.first.format(DateTimeFormatter.ofPattern("MMM"))
+                DashboardView.PAY_PERIOD -> range.first.format(DateTimeFormatter.ofPattern("dd MMM"))
             }
             trends.add(label to totalMinutes / 60f)
         }
@@ -760,21 +757,13 @@ class MainViewModel(
     fun navigateToPreviousPeriod() {
         val currentRef = _currentReferenceDate.value
         val settings = settings.value
-        _currentReferenceDate.value = when (settings.dashboardView) {
-            nz.co.fordwalls.timesheet.data.model.DashboardView.DAY -> currentRef.minusDays(1)
-            nz.co.fordwalls.timesheet.data.model.DashboardView.WEEK -> currentRef.minusWeeks(1)
-            nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> currentRef.minusMonths(1)
-        }
+        _currentReferenceDate.value = payPeriodCalculator.offsetPeriod(currentRef, settings, -1)
     }
 
     fun navigateToNextPeriod() {
         val currentRef = _currentReferenceDate.value
         val settings = settings.value
-        _currentReferenceDate.value = when (settings.dashboardView) {
-            nz.co.fordwalls.timesheet.data.model.DashboardView.DAY -> currentRef.plusDays(1)
-            nz.co.fordwalls.timesheet.data.model.DashboardView.WEEK -> currentRef.plusWeeks(1)
-            nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> currentRef.plusMonths(1)
-        }
+        _currentReferenceDate.value = payPeriodCalculator.offsetPeriod(currentRef, settings, 1)
     }
 
     fun navigateToCurrentPeriod() {
@@ -893,6 +882,7 @@ fun DashboardScreen(
             DashboardView.DAY -> "DAY SUMMARY"
             DashboardView.WEEK -> "WEEK SUMMARY"
             DashboardView.MONTH -> "MONTH SUMMARY"
+            DashboardView.PAY_PERIOD -> "PAY PERIOD SUMMARY"
         }
 
         LazyColumn(

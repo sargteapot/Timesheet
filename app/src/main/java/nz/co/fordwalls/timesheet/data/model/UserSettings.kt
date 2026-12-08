@@ -9,7 +9,7 @@ enum class PayPeriodType {
 }
 
 enum class DashboardView {
-    DAY, WEEK, MONTH
+    DAY, WEEK, MONTH, PAY_PERIOD
 }
 
 enum class ThemeMode {
@@ -32,6 +32,7 @@ data class UserSettings(
     val weekStartDay: WeekStartDay = WeekStartDay.MONDAY,
     val payPeriodType: PayPeriodType = PayPeriodType.WEEKLY,
     val payDay: Int = 1,
+    val payPeriodAnchor: String = "",
     val hourlyRate: Float? = null,
     val payRateHistory: List<PayRate> = emptyList(),
     val defaultNotes: String = "",
