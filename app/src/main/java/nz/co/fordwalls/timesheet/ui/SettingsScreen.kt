@@ -50,7 +50,7 @@ fun SettingsScreen(
     val isNumber = { text: String -> text.isEmpty() || text.matches(Regex("""^\d*\.?\d*$""")) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri: android.net.Uri? -> uri?.let { onExportBackup(it) } }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -249,7 +249,7 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Text("Backup & Cleanup", style = MaterialTheme.typography.titleMedium)
                     Button(onClick = { 
-                        val dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy"))
+                        val dateStr = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
                         exportLauncher.launch("Timesheet_Backup_$dateStr.xlsx") 
                     }, modifier = Modifier.fillMaxWidth()) { Text("Export Excel Backup") }
                     OutlinedButton(onClick = { importLauncher.launch("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") }, modifier = Modifier.fillMaxWidth()) { Text("Import Excel Backup") }
