@@ -103,15 +103,17 @@ class ShiftEntryViewModel(
 
             val otherShifts = repository.getShiftsOnDate(shiftDate, shiftId ?: 0)
             
-            if (shiftType == ShiftType.WORK) {
-                hasConflict = otherShifts.any { other ->
-                    if (other.shiftType != ShiftType.WORK) return@any false
-                    val otherStart = other.startTime
-                    val otherEnd = other.endTime
-                    start < otherEnd && end > otherStart
-                }
-            } else {
-                hasConflict = otherShifts.isNotEmpty()
+            // Work and leave use the same overlap rule; adjacent intervals
+            // do not conflict. Normalize legacy overnight finish times.
+            val effectiveEnd = if (end < start) {
+                date.plusDays(1).atTime(endTime).atZone(zoneId).toInstant().toEpochMilli()
+            } else end
+            hasConflict = otherShifts.any { other ->
+                val otherEnd = if (other.endTime < other.startTime) {
+                    java.time.Instant.ofEpochMilli(other.endTime).atZone(zoneId)
+                        .plusDays(1).toInstant().toEpochMilli()
+                } else other.endTime
+                start < otherEnd && effectiveEnd > other.startTime
             }
         }
     }
