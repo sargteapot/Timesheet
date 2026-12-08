@@ -3,6 +3,11 @@ package nz.co.fordwalls.timesheet.util
 import nz.co.fordwalls.timesheet.data.model.ShiftEntry
 import nz.co.fordwalls.timesheet.data.model.ShiftType
 import nz.co.fordwalls.timesheet.data.model.UserSettings
+import nz.co.fordwalls.timesheet.data.model.PayRateHistory
+import nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis
+import java.time.LocalDate
+import java.time.DayOfWeek
+import java.time.temporal.TemporalAdjusters
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -44,9 +49,9 @@ class TimesheetFormatter {
             sb.append("Last day of pay: ${range.second.format(headerDateFormatter)}\n")
         }
         
-        if (showEarnings && hourlyRate != null) {
+        if (showEarnings && (hourlyRate != null || settings?.payRateHistory?.isNotEmpty() == true)) {
             val (totalPay, regHours, otHours) = calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
-            sb.append("Estimated Earnings: $${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)\n")
+            sb.append(earningsSummary(totalPay, shifts, settings ?: UserSettings(hourlyRate = hourlyRate)) + "\n")
             val (extra, tools) = calculateAdditionalAllowances(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
             if (extra > 0) sb.append("   ${settings?.hourlyAllowanceLabel ?: "Hourly allowance"}: $${String.format("%.2f", extra)}\n")
             if (tools > 0) sb.append("   Tool allowance: $${String.format("%.2f", tools)}\n")
@@ -137,7 +142,7 @@ class TimesheetFormatter {
 
         // Handle Call-Out rounding if applicable
         if (shift.callOutRounded && settings != null) {
-            val minMinutes = (settings.callOutMinimumHours * 60).toLong()
+            val minMinutes = ((profileFor(shift, settings)?.callOutMinimumHours ?: settings.callOutMinimumHours) * 60).toLong()
             if (duration.toMinutes() < minMinutes) {
                 duration = Duration.ofMinutes(minMinutes)
             }
@@ -150,54 +155,82 @@ class TimesheetFormatter {
      * Calculates total pay, regular hours, and overtime hours.
      * Triple(TotalPay, RegularHours, OvertimeHours)
      */
+    private fun dateOf(shift: ShiftEntry): LocalDate =
+        Instant.ofEpochMilli(shift.date).atZone(zoneId).toLocalDate()
+
+    private fun weekOf(date: LocalDate, settings: UserSettings): LocalDate =
+        date.with(TemporalAdjusters.previousOrSame(DayOfWeek.valueOf(settings.weekStartDay.name)))
+
+    private fun profileFor(shift: ShiftEntry, settings: UserSettings): UserSettings? =
+        if (settings.payRateHistory.isEmpty()) settings
+        else PayRateHistory.at(settings.payRateHistory, dateOf(shift))?.applyTo(settings)
+
+    fun payCoverageNote(shifts: List<ShiftEntry>, settings: UserSettings): String? {
+        val completed = shifts.filter { !it.isLive }
+        if (completed.isEmpty()) return null
+        if (settings.payRateHistory.isEmpty()) return "Current rates only; add dated pay history"
+        val missing = completed.count { profileFor(it, settings) == null }
+        return if (missing > 0) "Partial estimate: $missing entries have no dated rate" else null
+    }
+
+    fun earningsSummary(pay: Double, shifts: List<ShiftEntry>, settings: UserSettings): String {
+        val note = payCoverageNote(shifts, settings)
+        val label = if (settings.payRateHistory.isNotEmpty() && note != null) "Known earnings" else "Estimated earnings"
+        return "$label: $" + String.format(Locale.ENGLISH, "%.2f", pay) + (note?.let { " ($it)" } ?: "")
+    }
+
+    private fun ordered(shifts: List<ShiftEntry>) = shifts.filter { !it.isLive }
+        .sortedWith(compareBy<ShiftEntry> { it.date }.thenBy { it.startTime }.thenBy { it.id })
+
     fun calculateAdditionalAllowances(shifts: List<ShiftEntry>, settings: UserSettings): Pair<Double, Double> {
-        val work = shifts.filter { it.shiftType == ShiftType.WORK && !it.isLive }
-            .filter { !calculateShiftDuration(it.copy(callOutRounded = false), settings).isZero }
-        val hours = work.sumOf { calculateShiftDuration(it.copy(callOutRounded = false), settings).toMinutes() } / 60.0
-        val days = work.map { Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate() }.distinct()
-        val weekStart = java.time.DayOfWeek.valueOf(settings.weekStartDay.name)
-        val weeks = days.map { it.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart)) }.distinct().size
-        val units = when (settings.toolAllowanceBasis) {
-            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_HOUR -> hours
-            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_WORK_DAY -> days.size.toDouble()
-            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_WORK_WEEK -> weeks.toDouble()
+        var extra = 0.0
+        var tools = 0.0
+        val paidDays = mutableSetOf<LocalDate>()
+        val paidWeeks = mutableSetOf<LocalDate>()
+        for (shift in ordered(shifts)) {
+            if (shift.shiftType != ShiftType.WORK) continue
+            val profile = profileFor(shift, settings) ?: continue
+            val hours = calculateShiftDuration(shift.copy(callOutRounded = false), profile).toMinutes() / 60.0
+            if (hours <= 0) continue
+            val day = dateOf(shift)
+            extra += hours * profile.hourlyAllowanceRate
+            if (profile.toolAllowanceAmount > 0f) {
+                tools += when (profile.toolAllowanceBasis) {
+                    ToolAllowanceBasis.PER_HOUR -> hours * profile.toolAllowanceAmount
+                    ToolAllowanceBasis.PER_WORK_DAY -> if (paidDays.add(day)) profile.toolAllowanceAmount.toDouble() else 0.0
+                    ToolAllowanceBasis.PER_WORK_WEEK -> if (paidWeeks.add(weekOf(day, settings))) profile.toolAllowanceAmount.toDouble() else 0.0
+                }
+            }
         }
-        return hours * settings.hourlyAllowanceRate.toDouble() to units * settings.toolAllowanceAmount.toDouble()
+        return extra to tools
     }
 
     fun calculateDetailedPay(shifts: List<ShiftEntry>, settings: UserSettings): Triple<Double, Double, Double> {
-        val baseRate = settings.hourlyRate?.toDouble() ?: 0.0
-        var totalMinutes = 0L
-        var totalExpenses = 0.0
-        var totalAllowances = 0.0
-
-        shifts.forEach { shift ->
-            val dur = calculateShiftDuration(shift, settings)
-            totalMinutes += dur.toMinutes()
-            totalExpenses += shift.expenseAmount.toDouble()
-            if (shift.nightShiftAllowance) {
-                totalAllowances += settings.nightShiftAllowanceAmount.toDouble()
+        var pay = 0.0
+        var regHours = 0.0
+        var otHours = 0.0
+        val weeklyHours = mutableMapOf<LocalDate, Double>()
+        for (shift in ordered(shifts)) {
+            val profile = profileFor(shift, settings)
+            val hours = calculateShiftDuration(shift, profile ?: settings).toMinutes() / 60.0
+            val week = weekOf(dateOf(shift), settings)
+            val previous = weeklyHours[week] ?: 0.0
+            weeklyHours[week] = previous + hours
+            val regular = if (profile?.overtimeThresholdEnabled == true)
+                hours.coerceAtMost((profile.weeklyOvertimeHours.toDouble() - previous).coerceAtLeast(0.0))
+                else hours
+            val overtime = hours - regular
+            regHours += regular
+            otHours += overtime
+            pay += shift.expenseAmount.toDouble()
+            if (profile != null) {
+                val rate = profile.hourlyRate?.toDouble() ?: 0.0
+                pay += regular * rate + overtime * rate * profile.overtimeMultiplier
+                if (shift.nightShiftAllowance) pay += profile.nightShiftAllowanceAmount
             }
         }
-
-        val totalHours = totalMinutes / 60.0
-        var regHours = totalHours
-        var otHours = 0.0
-
-        if (settings.overtimeThresholdEnabled) {
-            val threshold = settings.weeklyOvertimeHours.toDouble().coerceAtLeast(0.0)
-            val startDay = java.time.DayOfWeek.valueOf(settings.weekStartDay.name)
-            val weeklyHours = shifts.groupBy {
-                Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate()
-                    .with(java.time.temporal.TemporalAdjusters.previousOrSame(startDay))
-            }.values.map { week -> week.sumOf { calculateShiftDuration(it, settings).toMinutes() } / 60.0 }
-            otHours = weeklyHours.sumOf { (it - threshold).coerceAtLeast(0.0) }
-            regHours = totalHours - otHours
-        }
-
         val (hourlyAddition, toolAddition) = calculateAdditionalAllowances(shifts, settings)
-        val pay = (regHours * baseRate) + (otHours * baseRate * settings.overtimeMultiplier.toDouble()) + totalExpenses + totalAllowances + hourlyAddition + toolAddition
-        return Triple(pay, regHours, otHours)
+        return Triple(pay + hourlyAddition + toolAddition, regHours, otHours)
     }
 
     fun formatMinutesAsTime(minutes: Int): String {

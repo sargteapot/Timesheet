@@ -1,4 +1,6 @@
-# TimeSheet maintenance handover
+# FW Timesheets maintenance handover
+
+Current production before v1.6: signed v1.5, installed and working. v1.6 is a development update; verify CI and signed release before use. Stable application ID nz.co.fordwalls.fwtimesheets; same permanent signing identity. The original-app instructions below are historical. Dated pay profiles must not invent dates; private rates belong on-device, not in this repository.
 
 ## Source of truth
 - Repository: https://github.com/sargteapot/Timesheet

@@ -48,6 +48,7 @@ fun ReportPreviewScreen(
     shifts: List<ShiftEntry>,
     totalHours: Duration,
     estimatedPay: Float,
+    earningsDescription: String = "Estimated earnings",
     regHours: Float,
     otHours: Float,
     showPeriod: Boolean,
@@ -184,7 +185,7 @@ fun ReportPreviewScreen(
 
                     if (showEarnings) {
                         Text(
-                            text = "Estimated Earnings: $${String.format("%.2f", estimatedPay)} (@ $${String.format("%.2f", hourlyRate?.toDouble() ?: 0.0)}/hr)",
+                            text = earningsDescription,
                             color = Color.Black,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold

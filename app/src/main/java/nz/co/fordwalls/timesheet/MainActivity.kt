@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -163,6 +164,7 @@ class MainActivity : ComponentActivity() {
                             shifts = shiftsForReport,
                             totalHours = totalHours,
                             estimatedPay = totalPay.toFloat(),
+                            earningsDescription = formatter.earningsSummary(totalPay, shiftsForReport, settingsFlowState),
                             regHours = regHours.toFloat(),
                             otHours = otHours.toFloat(),
                             showPeriod = settingsFlowState.showPeriod,
@@ -660,6 +662,10 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Advanced Stats State Flows
+    val lifetimePayNote: StateFlow<String?> = combine(repository.allShifts, settings) { shifts, prefs ->
+        TimesheetFormatter().payCoverageNote(shifts, prefs)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val lifetimeStats: StateFlow<Pair<Float, Float>> = combine(repository.allShifts, settings) { shifts, userSettings ->
         val formatter = TimesheetFormatter()
         val totalMinutes = shifts.sumOf { formatter.calculateShiftDuration(it, userSettings).toMinutes() }
@@ -813,11 +819,15 @@ fun DashboardScreen(
                 title = { 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            painter = painterResource(id = R.drawable.app_logo),
+                            painter = painterResource(id = R.drawable.fw_timesheets_launcher),
                             contentDescription = null,
-                            modifier = Modifier.size(32.dp).padding(end = 8.dp)
+                            modifier = Modifier.size(36.dp).clip(MaterialTheme.shapes.small)
                         )
-                        Text("FW Timesheets") 
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("FW Timesheets", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text("WORK  /  TIME  /  PAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                        } 
                     }
                 },
                 actions = {
@@ -880,9 +890,9 @@ fun DashboardScreen(
         floatingActionButtonPosition = FabPosition.Center
     ) { innerPadding ->
         val periodLabel = when (settings.dashboardView) {
-            nz.co.fordwalls.timesheet.data.model.DashboardView.DAY -> "Today"
-            nz.co.fordwalls.timesheet.data.model.DashboardView.WEEK -> "This Week"
-            nz.co.fordwalls.timesheet.data.model.DashboardView.MONTH -> "This Month"
+            DashboardView.DAY -> "DAY SUMMARY"
+            DashboardView.WEEK -> "WEEK SUMMARY"
+            DashboardView.MONTH -> "MONTH SUMMARY"
         }
 
         LazyColumn(
@@ -953,9 +963,9 @@ fun DashboardScreen(
                             val trendsText = if (settings.showHourTrends && hourTrends.isNotEmpty()) {
                                 ", including a trend chart of previous periods"
                             } else ""
-                            val earningsText = if (settings.showEarningsOnDashboard && settings.hourlyRate != null) {
+                            val earningsText = if (settings.showEarningsOnDashboard) {
                                 val earnings = formatter.calculateDetailedPay(shifts, settings).first
-                                ", estimated pay ${String.format("%.2f", earnings)} dollars"
+                                ", " + formatter.earningsSummary(earnings, shifts, settings)
                             } else ""
                             
                             contentDescription = "Summary for $periodLabel: ${formatter.formatDurationExtended(totalHours)} total hours$earningsText$trendsText"
@@ -977,10 +987,11 @@ fun DashboardScreen(
                             if (hourlyExtra > 0) Text("${settings.hourlyAllowanceLabel}: $${String.format("%.2f", hourlyExtra)}", style = MaterialTheme.typography.bodyMedium)
                             if (toolExtra > 0) Text("Tool allowance: $${String.format("%.2f", toolExtra)}", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "Est. Pay: $${String.format("%.2f", totalPay)}",
+                                text = (if (settings.payRateHistory.isNotEmpty() && formatter.payCoverageNote(shifts, settings) != null) "Known earnings: " else "Est. pay: ") + "$" + String.format("%.2f", totalPay),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.secondary
                             )
+                            formatter.payCoverageNote(shifts, settings)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                             if (otHours > 0) {
                                 Text(
                                     text = "Reg: ${String.format("%.1f", regHours)}h | OT: ${String.format("%.1f", otHours)}h",
@@ -1143,11 +1154,13 @@ fun ShiftItem(
                 shape = CardDefaults.shape
             ),
         colors = CardDefaults.cardColors(
-            containerColor = backgroundColor,
-            contentColor = Color(0xFF1C1B1F) 
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface 
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(backgroundColor))
+        Column(modifier = Modifier.weight(1f).padding(16.dp)) {
             val zoneId = ZoneId.systemDefault()
             val date = Instant.ofEpochMilli(shift.date).atZone(zoneId).toLocalDate()
             val start = Instant.ofEpochMilli(shift.startTime).atZone(zoneId).toLocalTime()
@@ -1244,5 +1257,6 @@ fun ShiftItem(
                 Text(text = shift.notes, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
+    }
     }
 }

@@ -71,7 +71,7 @@ fun ShiftEntryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Shift Details") },
+                title = { Text("Shift details", style = MaterialTheme.typography.headlineSmall) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = { IconButton(onClick = { showDeleteConfirm = true }) { Icon(Icons.Default.Delete, contentDescription = "Delete Shift", tint = MaterialTheme.colorScheme.error) } }
             )

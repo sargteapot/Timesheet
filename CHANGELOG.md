@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6] - FW visual identity and pay history
+
+- Approved FW Timesheets artwork, navy/ice-blue/gold theme, improved shift cards and settings layout.
+- Effective-dated pay profiles for base rate, hourly additions, tool and night allowances, overtime and call-out minimum; legacy estimates explicitly labelled, uncovered dates excluded from wage estimates.
+- Preserve dated profiles through DataStore and verified XLSX backup/restore; schema and signed app identity unchanged.
+- Reports and statistics show coverage warnings instead of misleading historical totals.
+- Clarify that pay-cycle preference is not yet used to anchor dashboard ranges; retain existing settings and remove duplicate trend toggle.
+
 ## [1.5] - Reliability and usability
 
 - Configurable named hourly allowance and tool allowance (hour, worked day or worked week), included in earnings and Excel backup/restore; defaults to zero.

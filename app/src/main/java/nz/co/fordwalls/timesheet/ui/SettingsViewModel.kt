@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nz.co.fordwalls.timesheet.data.model.*
 import nz.co.fordwalls.timesheet.data.repository.ShiftRepository
 import nz.co.fordwalls.timesheet.data.repository.UserPreferencesRepository
@@ -48,6 +50,9 @@ class SettingsViewModel(
     var overtimeMultiplier by mutableStateOf("")
 
     private var initialized = false
+    private val settingsMutex = Mutex()
+    var payHistoryError by mutableStateOf<String?>(null)
+        private set
 
     init {
         // Initial load of UI state from DataStore
@@ -82,6 +87,7 @@ class SettingsViewModel(
     fun persistSettings() {
         if (!initialized) return
         viewModelScope.launch {
+            settingsMutex.withLock {
             // Get the absolute latest data from DataStore to ensure toggles/colors are preserved
             val latestSettings = repository.userSettingsFlow.first()
             
@@ -106,12 +112,45 @@ class SettingsViewModel(
                 overtimeMultiplier = overtimeMultiplier.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.overtimeMultiplier
             )
             repository.updateSettings(updated)
+            }
         }
     }
 
-    fun updateSettings(settings: UserSettings) {
+    fun updateSettings(transform: (UserSettings) -> UserSettings) {
         viewModelScope.launch {
-            repository.updateSettings(settings)
+            settingsMutex.withLock {
+                repository.updateSettings(transform(repository.userSettingsFlow.first()))
+            }
+        }
+    }
+
+    fun savePayRate(rate: PayRate, originalDate: java.time.LocalDate?, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            settingsMutex.withLock {
+                try {
+                    val latest = repository.userSettingsFlow.first()
+                    val history = latest.payRateHistory.filterNot { it.effectiveDate == originalDate }
+                    require(history.none { it.effectiveDate == rate.effectiveDate }) { "A rate already exists for this date" }
+                    val updated = (history + rate).sortedBy { it.effectiveDate }
+                    PayRateHistory.encode(updated)
+                    repository.updateSettings(latest.copy(payRateHistory = updated))
+                    payHistoryError = null
+                    onSaved()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    payHistoryError = e.message ?: "Could not save rate"
+                }
+            }
+        }
+    }
+    fun deletePayRate(date: java.time.LocalDate) {
+        viewModelScope.launch {
+            settingsMutex.withLock {
+                val latest = repository.userSettingsFlow.first()
+                if (latest.payRateHistory.size <= 1) return@withLock
+                repository.updateSettings(latest.copy(payRateHistory = latest.payRateHistory.filterNot { it.effectiveDate == date }))
+            }
         }
     }
 
@@ -119,6 +158,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             val old = repository.userSettingsFlow.first()
             val fresh = UserSettings(
+                hourlyRate = old.hourlyRate,
+                payRateHistory = old.payRateHistory,
                 liveShiftActiveStatus = old.liveShiftActiveStatus,
                 liveShiftStartTime = old.liveShiftStartTime,
                 liveShiftLastStatusChangeTime = old.liveShiftLastStatusChangeTime,

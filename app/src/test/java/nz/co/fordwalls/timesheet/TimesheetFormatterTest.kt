@@ -63,6 +63,24 @@ class TimesheetFormatterTest {
     }
 
     @Test
+    fun datedPayUsesHistoricalRatesAndFlagsUncoveredEntries() {
+        val first = LocalDate.of(2026, 5, 11)
+        fun shift(day: LocalDate): ShiftEntry {
+            val start = day.atTime(8, 0).atZone(zoneId).toInstant().toEpochMilli()
+            return ShiftEntry(date = day.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                startTime = start, endTime = start + 28800000L)
+        }
+        val rates = listOf(nz.co.fordwalls.timesheet.data.model.PayRate(first, 20f, 0.5f),
+            nz.co.fordwalls.timesheet.data.model.PayRate(first.plusDays(1), 30f, 1f))
+        val settings = nz.co.fordwalls.timesheet.data.model.UserSettings(hourlyRate = 99f, payRateHistory = rates)
+        val shifts = listOf(shift(first.minusDays(1)), shift(first), shift(first.plusDays(1)))
+        assertEquals(412.0, formatter.calculateDetailedPay(shifts, settings).first, 0.001)
+        assertTrue(formatter.payCoverageNote(shifts, settings)!!.contains("1 entries"))
+        assertEquals(rates, nz.co.fordwalls.timesheet.data.model.PayRateHistory.decode(
+            nz.co.fordwalls.timesheet.data.model.PayRateHistory.encode(rates)))
+    }
+
+    @Test
     fun testFormatPlaintext() {
         val date = LocalDate.of(2026, 5, 12)
         val startTime = date.atTime(6, 30).atZone(zoneId).toInstant().toEpochMilli()

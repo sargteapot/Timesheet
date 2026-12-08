@@ -19,6 +19,7 @@ class UserPreferencesRepository(private val context: Context) {
         val PAY_PERIOD_TYPE = stringPreferencesKey("pay_period_type")
         val PAY_DAY = intPreferencesKey("pay_day")
         val HOURLY_RATE = floatPreferencesKey("hourly_rate")
+        val PAY_RATE_HISTORY = stringPreferencesKey("pay_rate_history")
         val DEFAULT_NOTES = stringPreferencesKey("default_notes")
         val DEFAULT_SITE_ID = stringPreferencesKey("default_site_id")
         val DASHBOARD_VIEW = stringPreferencesKey("dashboard_view")
@@ -100,6 +101,7 @@ class UserPreferencesRepository(private val context: Context) {
                 } catch (e: Exception) { PayPeriodType.WEEKLY },
                 payDay = preferences[PreferencesKeys.PAY_DAY] ?: 1,
                 hourlyRate = preferences[PreferencesKeys.HOURLY_RATE],
+                payRateHistory = PayRateHistory.decode(preferences[PreferencesKeys.PAY_RATE_HISTORY] ?: ""),
                 defaultNotes = preferences[PreferencesKeys.DEFAULT_NOTES] ?: "",
                 defaultSiteId = preferences[PreferencesKeys.DEFAULT_SITE_ID] ?: "",
                 dashboardView = try {
@@ -243,6 +245,7 @@ class UserPreferencesRepository(private val context: Context) {
                 preferences[PreferencesKeys.USER_SIGNATURE] = it
             } ?: preferences.remove(PreferencesKeys.USER_SIGNATURE)
             
+            preferences[PreferencesKeys.PAY_RATE_HISTORY] = PayRateHistory.encode(settings.payRateHistory)
             settings.hourlyRate?.let {
                 preferences[PreferencesKeys.HOURLY_RATE] = it
             } ?: preferences.remove(PreferencesKeys.HOURLY_RATE)
