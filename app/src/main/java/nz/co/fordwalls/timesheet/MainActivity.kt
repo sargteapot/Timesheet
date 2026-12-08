@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        checkForAppUpdate(false)
         
         setContent {
             val settings by userPrefs.userSettingsFlow.collectAsState(initial = UserSettings())
@@ -196,6 +197,7 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             viewModel = viewModel,
                             onBack = { currentScreen = Screen.Dashboard },
+                            onCheckUpdate = { checkForAppUpdate(true) },
                             onExportBackup = { uri ->
                                 lifecycleScope.launch {
                                     try {
@@ -310,6 +312,72 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private var updateBusy = false
+
+    private fun checkForAppUpdate(manual: Boolean) {
+        if (updateBusy) return
+        updateBusy = true
+        lifecycleScope.launch {
+            try {
+                val updater = nz.co.fordwalls.timesheet.util.AppUpdater(this@MainActivity)
+                val release = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    updater.latest()
+                }
+                if (release == null) {
+                    if (manual) android.widget.Toast.makeText(this@MainActivity, "You're up to date", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (!isFinishing && !isDestroyed) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("FW Timesheets update available")
+                        .setMessage("Version ${release.version} is available. Download and install the signed update? Your saved records will remain in place.")
+                        .setNegativeButton("Later", null)
+                        .setPositiveButton("Update") { _, _ -> downloadAppUpdate(updater, release) }
+                        .show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) android.widget.Toast.makeText(this@MainActivity, "Update check failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            } finally { updateBusy = false }
+        }
+    }
+
+    private fun downloadAppUpdate(updater: nz.co.fordwalls.timesheet.util.AppUpdater, release: nz.co.fordwalls.timesheet.util.AppUpdater.Release) {
+        if (updateBusy) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Allow updates")
+                .setMessage("Allow FW Timesheets to install updates, then return and tap Check for updates again.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }.show()
+            return
+        }
+        updateBusy = true
+        val dialog = android.app.ProgressDialog(this).apply {
+            setMessage("Downloading and verifying update…")
+            setCancelable(false)
+            show()
+        }
+        lifecycleScope.launch {
+            try {
+                val apk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { updater.download(release) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apk)
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, "Update failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                dialog.dismiss()
+                updateBusy = false
             }
         }
     }

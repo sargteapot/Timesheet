@@ -39,6 +39,7 @@ enum class SettingsSubMenu {
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onExportBackup: (android.net.Uri) -> Unit,
     onImportBackup: (android.net.Uri) -> Unit,
     onExportRecovery: (android.net.Uri) -> Unit
@@ -126,9 +127,13 @@ fun SettingsScreen(
 
                     HorizontalDivider()
                     
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
                     Text("Change Log", style = MaterialTheme.typography.titleMedium)
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("v1.4", fontWeight = FontWeight.Bold)
+                            Text("• Verified backups and safer restores.\n• In-app update checks.\n• New FW Timesheets installation.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             Text("v1.3", fontWeight = FontWeight.Bold)
                             Text("• Dash Swiping: Swipe left/right on the dashboard to change weeks.\n• Live Mode Notes: Add/edit notes while tracking a live shift.\n• Public Holiday Worked: Option to mark standard shifts as worked on a public holiday.\n• PH Stats & Reports: Added PH counter to stats and indicators to all reports.", style = MaterialTheme.typography.bodySmall)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -139,7 +144,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(32.dp))
                     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Version 1.3", style = MaterialTheme.typography.labelSmall)
+                        Text("Version " + (androidx.compose.ui.platform.LocalContext.current.packageManager.getPackageInfo(androidx.compose.ui.platform.LocalContext.current.packageName, 0).versionName ?: "unknown"), style = MaterialTheme.typography.labelSmall)
                         Text("Created by Jesse Walls", style = MaterialTheme.typography.labelMedium)
                     }
                 }

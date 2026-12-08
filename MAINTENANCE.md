@@ -24,3 +24,6 @@ The new workflow builds test/debug artifacts, not production updates. The signin
 ## CI
 Workflow: .github/workflows/android-ci.yml
 Runs on pushes to main, pull requests targeting main, and manual dispatch. The debug APK is a development artifact; do not install it over the existing app unless signature compatibility is verified. A successful first build has not yet been verified at the time this handover is created.
+
+## FW Timesheets migration
+The replacement application ID is nz.co.fordwalls.fwtimesheets, version 1.4 (code 4). Install alongside the old app, import a verified backup, compare records and settings, and retain the original until migration is verified. Future updates use the same new permanent signing certificate. Configure FW_SIGNING_KEYSTORE_BASE64, FW_SIGNING_STORE_PASSWORD, FW_SIGNING_KEY_PASSWORD, FW_SIGNING_KEY_ALIAS in repository Actions secrets; never commit signing material. Release workflow requires manual dispatch until signing is configured. Debug APKs cannot replace the new signed installation.

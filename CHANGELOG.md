@@ -1,6 +1,9 @@
 # Changelog
 
-## [Unreleased] - Backup reliability overhaul
+## [1.4] - FW Timesheets migration and backup reliability overhaul
+
+- New application ID allows installation alongside the original TimeSheet.
+- In-app signed APK update checks at startup and on demand.
 
 - Generate and verify Excel backups before writing; re-read and compare the saved file.
 - Preserve long signatures, exact shift timestamps, IDs, public holiday flags, site IDs, allowances and live settings.
