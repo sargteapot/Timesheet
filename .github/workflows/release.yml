@@ -1,0 +1,53 @@
+name: Publish signed FW Timesheets
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate signing and source
+        env:
+          KEYSTORE: ${{ secrets.FW_SIGNING_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FW_SIGNING_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.FW_SIGNING_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.FW_SIGNING_KEY_ALIAS }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test -n "$KEYSTORE" && test -n "$KS_PASS" && test -n "$KEY_PASS" && test -n "$ALIAS" || { echo "::error::Configure permanent signing secrets first"; exit 1; }
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' app/build.gradle.kts)
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"$/\1/p' app/build.gradle.kts)
+          test -n "$code" && test -n "$version"
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Test and build
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify
+        env:
+          KEYSTORE: ${{ secrets.FW_SIGNING_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FW_SIGNING_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.FW_SIGNING_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.FW_SIGNING_KEY_ALIAS }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/fw-timesheets.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$RUNNER_TEMP/FW-Timesheets-$CODE.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/FW-Timesheets-$CODE.apk"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" "$RUNNER_TEMP/FW-Timesheets-$CODE.apk" --target "$GITHUB_SHA" --title "FW Timesheets $TAG" --generate-notes

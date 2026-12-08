@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
+import androidx.room.withTransaction
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        checkForAppUpdate(false)
         
         setContent {
             val settings by userPrefs.userSettingsFlow.collectAsState(initial = UserSettings())
@@ -92,36 +94,8 @@ class MainActivity : ComponentActivity() {
             TimeSheetTheme(darkTheme = useDarkTheme) {
                 var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 
-                // One-time auto-import from app's cache directory
-                LaunchedEffect(Unit) {
-                    val file = File(cacheDir, "Timesheet.xlsx")
-                    if (file.exists()) {
-                        android.util.Log.d("TimeSheet", "Found historical file in cache, starting auto-import...")
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            try {
-                                val fileBytes = file.readBytes()
-                                java.io.ByteArrayInputStream(fileBytes).use { input ->
-                                    val (importedShifts, importedComments, importedSettings) = excelBackupManager.importFromExcelFull(input)
-                                    if (importedShifts.isNotEmpty()) {
-                                        repository.deleteAllData()
-                                        importedShifts.forEach { repository.insertShift(it) }
-                                        importedComments.forEach { repository.savePeriodComment(it) }
-                                        importedSettings?.let { userPrefs.updateSettings(it) }
-                                        file.delete()
-                                        
-                                        // Restart activity to refresh everything
-                                        val intent = Intent(this@MainActivity, MainActivity::class.java)
-                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                        startActivity(intent)
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                android.util.Log.e("TimeSheet", "Auto-import failed", e)
-                            }
-                        }
-                    }
-                }
-                
+                // Historical cache files must never replace live records automatically.
+
                 BackHandler(enabled = currentScreen != Screen.Dashboard) {
                     currentScreen = Screen.Dashboard
                 }
@@ -223,36 +197,187 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             viewModel = viewModel,
                             onBack = { currentScreen = Screen.Dashboard },
+                            onCheckUpdate = { checkForAppUpdate(true) },
                             onExportBackup = { uri ->
                                 lifecycleScope.launch {
-                                    val allShifts = repository.allShifts.first()
-                                    val allComments = repository.getAllComments()
-                                    val currentSettings = userPrefs.userSettingsFlow.first()
-                                    contentResolver.openOutputStream(uri)?.use { output ->
-                                        excelBackupManager.exportToExcel(allShifts, allComments, currentSettings, output)
+                                    try {
+                                        val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val allShifts = repository.allShifts.first()
+                                            val allComments = repository.getAllComments()
+                                            val currentSettings = userPrefs.userSettingsFlow.first()
+                                            val bytes = excelBackupManager.createVerifiedBackup(allShifts, allComments, currentSettings)
+                                            val output = contentResolver.openOutputStream(uri, "wt")
+                                                ?: error("Cannot open backup destination")
+                                            output.use { it.write(bytes) }
+                                            val saved = contentResolver.openInputStream(uri)
+                                                ?: error("Cannot verify saved backup")
+                                            saved.use { check(it.readBytes().contentEquals(bytes)) { "Saved file differs from backup" } }
+                                            allShifts.size
+                                        }
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup verified: $count shifts saved", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        android.util.Log.e("TimeSheet", "Backup export failed", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup failed: ${e.message ?: e.javaClass.simpleName}. Do not rely on this file.", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: LinkageError) {
+                                        android.util.Log.e("TimeSheet", "Backup library failure", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup library failed. Do not rely on this file.", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            onExportRecovery = { uri ->
+                                lifecycleScope.launch {
+                                    try {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val file = File(filesDir, "restore-recovery").listFiles()
+                                                ?.filter { it.extension == "xlsx" }?.maxByOrNull { it.name }
+                                                ?: error("No recovery copy exists yet")
+                                            val bytes = file.readBytes()
+                                            excelBackupManager.importFromExcelFull(java.io.ByteArrayInputStream(bytes))
+                                            val output = contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open destination")
+                                            output.use { it.write(bytes) }
+                                            val saved = contentResolver.openInputStream(uri) ?: error("Cannot verify recovery copy")
+                                            saved.use { check(it.readBytes().contentEquals(bytes)) { "Recovery copy verification failed" } }
+                                        }
+                                        android.widget.Toast.makeText(this@MainActivity, "Recovery copy verified and saved", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        android.widget.Toast.makeText(this@MainActivity, "Recovery export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },
                             onImportBackup = { uri ->
                                 lifecycleScope.launch {
-                                    val dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy"))
-                                    contentResolver.openInputStream(uri)?.use { input ->
-                                        val (importedShifts, importedComments, importedSettings) = excelBackupManager.importFromExcelFull(input)
-                                        if (importedShifts.isNotEmpty()) {
-                                            repository.deleteAllData()
-                                            importedShifts.forEach { repository.insertShift(it) }
-                                            importedComments.forEach { repository.savePeriodComment(it) }
-                                            importedSettings?.let { userPrefs.updateSettings(it) }
-                                            val intent = Intent(this@MainActivity, MainActivity::class.java)
-                                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                            startActivity(intent)
+                                    try {
+                                        val imported = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val input = contentResolver.openInputStream(uri) ?: error("Cannot open backup")
+                                            input.use { excelBackupManager.importFromExcelFull(it) }
                                         }
+                                        val (shifts, comments, importedSettings) = imported
+                                        android.app.AlertDialog.Builder(this@MainActivity)
+                                            .setTitle("Restore backup?")
+                                            .setMessage("Replace existing shifts and comments with ${shifts.size} shifts and ${comments.size} comments? A recovery copy of your current data will be saved first. Older backups may not include every field.")
+                                            .setNegativeButton("Cancel", null)
+                                            .setPositiveButton("Restore") { _, _ ->
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            val database = AppDatabase.getDatabase(this@MainActivity)
+                                                            database.withTransaction {
+                                                                val currentSettings = userPrefs.userSettingsFlow.first()
+                                                                val currentShifts = repository.allShifts.first()
+                                                                val currentComments = repository.getAllComments()
+                                                                val recovery = excelBackupManager.createVerifiedBackup(currentShifts, currentComments, currentSettings)
+                                                                val recoveryDir = File(filesDir, "restore-recovery").apply { mkdirs() }
+                                                                val recoveryFile = android.util.AtomicFile(File(recoveryDir, "before-restore-${System.currentTimeMillis()}.xlsx"))
+                                                                val stream = recoveryFile.startWrite()
+                                                                try {
+                                                                    stream.write(recovery)
+                                                                    recoveryFile.finishWrite(stream)
+                                                                } catch (e: Exception) {
+                                                                    recoveryFile.failWrite(stream)
+                                                                    throw e
+                                                                }
+                                                                check(recoveryFile.readFully().contentEquals(recovery)) { "Recovery copy verification failed" }
+                                                                repository.deleteAllData()
+                                                                shifts.forEach { repository.insertShift(it) }
+                                                                comments.forEach { repository.savePeriodComment(it) }
+                                                                importedSettings?.let { userPrefs.updateSettings(it) }
+                                                            }
+                                                        }
+                                                        android.widget.Toast.makeText(this@MainActivity, "Restore complete: ${shifts.size} shifts", android.widget.Toast.LENGTH_LONG).show()
+                                                        recreate()
+                                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        android.util.Log.e("TimeSheet", "Restore failed", e)
+                                                        android.widget.Toast.makeText(this@MainActivity, "Restore failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            }
+                                            .show()
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        android.util.Log.e("TimeSheet", "Invalid backup", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup could not be read. No records changed.", android.widget.Toast.LENGTH_LONG).show()
+                                    } catch (e: LinkageError) {
+                                        android.util.Log.e("TimeSheet", "Backup library failure", e)
+                                        android.widget.Toast.makeText(this@MainActivity, "Backup library failed. No records changed.", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private var updateBusy = false
+
+    private fun checkForAppUpdate(manual: Boolean) {
+        if (updateBusy) return
+        updateBusy = true
+        lifecycleScope.launch {
+            try {
+                val updater = nz.co.fordwalls.timesheet.util.AppUpdater(this@MainActivity)
+                val release = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    updater.latest()
+                }
+                if (release == null) {
+                    if (manual) android.widget.Toast.makeText(this@MainActivity, "You're up to date", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (!isFinishing && !isDestroyed) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("FW Timesheets update available")
+                        .setMessage("Version ${release.version} is available. Download and install the signed update? Your saved records will remain in place.")
+                        .setNegativeButton("Later", null)
+                        .setPositiveButton("Update") { _, _ -> downloadAppUpdate(updater, release) }
+                        .show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) android.widget.Toast.makeText(this@MainActivity, "Update check failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            } finally { updateBusy = false }
+        }
+    }
+
+    private fun downloadAppUpdate(updater: nz.co.fordwalls.timesheet.util.AppUpdater, release: nz.co.fordwalls.timesheet.util.AppUpdater.Release) {
+        if (updateBusy) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Allow updates")
+                .setMessage("Allow FW Timesheets to install updates, then return and tap Check for updates again.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }.show()
+            return
+        }
+        updateBusy = true
+        val dialog = android.app.ProgressDialog(this).apply {
+            setMessage("Downloading and verifying update…")
+            setCancelable(false)
+            show()
+        }
+        lifecycleScope.launch {
+            try {
+                val apk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { updater.download(release) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apk)
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, "Update failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                dialog.dismiss()
+                updateBusy = false
             }
         }
     }

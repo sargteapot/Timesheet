@@ -5,6 +5,8 @@ import android.util.Log
 import nz.co.fordwalls.timesheet.data.model.*
 import org.apache.poi.ss.usermodel.*
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -29,29 +31,35 @@ class ExcelBackupManager(private val context: Context) {
         settings: UserSettings,
         outputStream: OutputStream
     ) {
-        try {
-            val workbook = XSSFWorkbook()
+        XSSFWorkbook().use { workbook ->
             
             // 1. Shifts Sheet
             val shiftSheet = workbook.createSheet("Shifts")
             val headerRow = shiftSheet.createRow(0)
-            val headers = listOf("ID", "Date", "Start", "Finish", "Break", "Notes", "Type", "Override", "Expense", "Night", "CallOut", "Live")
+            val headers = listOf("ID", "Date", "Start", "Finish", "Break", "Notes", "Type", "Override", "Expense", "Night", "CallOut", "Live", "SiteID", "PublicHoliday", "DateEpochMs", "StartEpochMs", "FinishEpochMs", "SiteIsNull", "OverrideIsNull")
             headers.forEachIndexed { i, h -> headerRow.createCell(i).setCellValue(h) }
 
             shifts.forEachIndexed { i, shift ->
                 val row = shiftSheet.createRow(i + 1)
-                row.createCell(0).setCellValue(shift.id.toDouble())
+                row.createCell(0).setCellValue(shift.id.toString())
                 row.createCell(1).setCellValue(Instant.ofEpochMilli(shift.date).atZone(zoneId).toLocalDate().format(dateFormatter))
                 row.createCell(2).setCellValue(Instant.ofEpochMilli(shift.startTime).atZone(zoneId).toLocalTime().format(timeFormatter))
                 row.createCell(3).setCellValue(Instant.ofEpochMilli(shift.endTime).atZone(zoneId).toLocalTime().format(timeFormatter))
                 row.createCell(4).setCellValue(shift.unpaidBreakMinutes.toDouble())
                 row.createCell(5).setCellValue(shift.notes)
                 row.createCell(6).setCellValue(shift.shiftType.name)
-                row.createCell(7).setCellValue(shift.totalHoursOverride?.toDouble() ?: -1.0)
+                row.createCell(7).setCellValue(shift.totalHoursOverride?.toString() ?: "-1")
                 row.createCell(8).setCellValue(shift.expenseAmount.toDouble())
                 row.createCell(9).setCellValue(if (shift.nightShiftAllowance) 1.0 else 0.0)
                 row.createCell(10).setCellValue(if (shift.callOutRounded) 1.0 else 0.0)
                 row.createCell(11).setCellValue(if (shift.isLive) 1.0 else 0.0)
+                row.createCell(12).setCellValue(shift.equipmentId ?: "")
+                row.createCell(13).setCellValue(if (shift.isPublicHoliday) 1.0 else 0.0)
+                row.createCell(14).setCellValue(shift.date.toString())
+                row.createCell(15).setCellValue(shift.startTime.toString())
+                row.createCell(16).setCellValue(shift.endTime.toString())
+                row.createCell(17).setCellValue(if (shift.equipmentId == null) 1.0 else 0.0)
+                row.createCell(18).setCellValue(if (shift.totalHoursOverride == null) 1.0 else 0.0)
             }
 
             // 2. Comments Sheet
@@ -104,7 +112,8 @@ class ExcelBackupManager(private val context: Context) {
                 "showLeaveAsDays" to settings.showLeaveAsDays.toString(),
                 "showReportTitle" to settings.showReportTitle.toString(),
                 "reportTitle" to settings.reportTitle,
-                "userSignature" to (settings.userSignature ?: ""),
+                "userSignature" to (settings.userSignature?.takeIf { it.length <= 30000 } ?: ""),
+                "userSignatureIsNull" to (settings.userSignature == null).toString(),
                 "workShiftColor" to settings.workShiftColor.toString(),
                 "ptoShiftColor" to settings.ptoShiftColor.toString(),
                 "holidayShiftColor" to settings.holidayShiftColor.toString(),
@@ -116,8 +125,30 @@ class ExcelBackupManager(private val context: Context) {
                 "nightShiftEnabled" to settings.nightShiftRateEnabled.toString(),
                 "nightAllowance" to settings.nightShiftAllowanceAmount.toString(),
                 "callOutMin" to settings.callOutMinimumHours.toString(),
-                "liveModeEnabled" to settings.liveModeEnabled.toString()
+                "liveModeEnabled" to settings.liveModeEnabled.toString(),
+                "defaultNotes" to settings.defaultNotes,
+                "defaultSiteId" to settings.defaultSiteId,
+                "useDefaultNotes" to settings.useDefaultNotes.toString(),
+                "useDefaultSiteId" to settings.useDefaultSiteId.toString(),
+                "showEarnings" to settings.showEarnings.toString(),
+                "dailyOvertimeHours" to settings.dailyOvertimeHours.toString(),
+                "callOutRoundingEnabled" to settings.callOutRoundingEnabled.toString(),
+                "entryShowMealExpense" to settings.entryShowMealExpense.toString(),
+                "entryShowNightAllowance" to settings.entryShowNightAllowance.toString(),
+                "entryShowCallOut" to settings.entryShowCallOut.toString(),
+                "liveShiftActiveStatus" to settings.liveShiftActiveStatus.toString(),
+                "liveShiftStartTime" to settings.liveShiftStartTime.toString(),
+                "liveShiftLastStatusChangeTime" to settings.liveShiftLastStatusChangeTime.toString(),
+                "liveShiftAccumulatedBreakMs" to settings.liveShiftAccumulatedBreakMs.toString(),
+                "liveShiftIsCallOut" to settings.liveShiftIsCallOut.toString(),
+                "liveShiftHasMealAllowance" to settings.liveShiftHasMealAllowance.toString(),
+                "liveShiftNotes" to settings.liveShiftNotes
             )
+
+            // Excel limits strings to 32,767 characters per cell. Preserve long
+            // signature images without truncation, using numbered settings rows.
+            settings.userSignature?.takeIf { it.length > 30000 }?.chunked(30000)
+                ?.forEachIndexed { index, part -> settingsMap["userSignaturePart_$index"] = part }
 
             settingsMap.entries.forEachIndexed { i, entry ->
                 val row = settingsSheet.createRow(i + 1)
@@ -125,11 +156,35 @@ class ExcelBackupManager(private val context: Context) {
                 row.createCell(1).setCellValue(entry.value)
             }
 
+            val manifest = workbook.createSheet("BackupInfo")
+            manifest.createRow(0).apply { createCell(0).setCellValue("Format"); createCell(1).setCellValue("TimeSheet-2") }
+            manifest.createRow(1).apply { createCell(0).setCellValue("Shifts"); createCell(1).setCellValue(shifts.size.toDouble()) }
+            manifest.createRow(2).apply { createCell(0).setCellValue("Comments"); createCell(1).setCellValue(comments.size.toDouble()) }
+            manifest.createRow(3).apply { createCell(0).setCellValue("Settings"); createCell(1).setCellValue(settingsMap.size.toDouble()) }
             workbook.write(outputStream)
-            workbook.close()
-        } catch (e: Exception) {
-            logE("Export failed", e)
         }
+    }
+
+    // Generate and reopen before writing to the user's selected destination.
+    // Failure propagates to the UI instead of being logged as a silent success.
+    fun createVerifiedBackup(
+        shifts: List<ShiftEntry>,
+        comments: List<PeriodComment>,
+        settings: UserSettings
+    ): ByteArray {
+        val bytes = ByteArrayOutputStream().use { output ->
+            exportToExcel(shifts, comments, settings, output)
+            output.toByteArray()
+        }
+        require(bytes.isNotEmpty()) { "Backup is empty" }
+        XSSFWorkbook(ByteArrayInputStream(bytes)).use { workbook ->
+            require(workbook.getSheet("Shifts").lastRowNum == shifts.size) { "Shift count mismatch" }
+            require(workbook.getSheet("Comments").lastRowNum == comments.size) { "Comment count mismatch" }
+            require(workbook.getSheet("Settings").lastRowNum > 0) { "Settings are missing" }
+        }
+        val (restoredShifts, restoredComments, restoredSettings) = importFromExcelFull(ByteArrayInputStream(bytes))
+        require(restoredShifts == shifts && restoredComments == comments && restoredSettings == settings) { "Backup round-trip verification failed" }
+        return bytes
     }
 
     fun importFromExcelFull(inputStream: InputStream): Triple<List<ShiftEntry>, List<PeriodComment>, UserSettings?> {
@@ -137,14 +192,14 @@ class ExcelBackupManager(private val context: Context) {
         val comments = mutableListOf<PeriodComment>()
         var settings: UserSettings? = null
 
-        try {
-            val workbook = WorkbookFactory.create(inputStream)
+        WorkbookFactory.create(inputStream).use { workbook ->
             val evaluator = workbook.creationHelper.createFormulaEvaluator()
 
             // Parse Shifts
-            val shiftSheet = workbook.getSheet("Shifts") ?: workbook.getSheetAt(0)
+            val shiftSheet = requireNotNull(workbook.getSheet("Shifts")) { "Not a TimeSheet backup (Shifts sheet missing)" }
+            require(getCellValueAsString(shiftSheet.getRow(0)?.getCell(0), evaluator) == "ID") { "Invalid shift header" }
             for (i in 1..shiftSheet.lastRowNum) {
-                val row = shiftSheet.getRow(i) ?: continue
+                val row = requireNotNull(shiftSheet.getRow(i)) { "Missing shift row $i" }
                 try {
                     val dateStr = getCellValueAsString(row.getCell(1), evaluator)
                     val startStr = getCellValueAsString(row.getCell(2), evaluator)
@@ -155,45 +210,61 @@ class ExcelBackupManager(private val context: Context) {
                     val end = LocalTime.parse(endStr, timeFormatter)
                     
                     val zone = ZoneId.systemDefault()
+                    val exact = getCellValueAsString(shiftSheet.getRow(0).getCell(14), evaluator) == "DateEpochMs"
+                    fun cell(index: Int) = getCellValueAsString(row.getCell(index), evaluator)
                     val shift = ShiftEntry(
-                        date = date.atStartOfDay(zone).toInstant().toEpochMilli(),
-                        startTime = date.atTime(start).atZone(zone).toInstant().toEpochMilli(),
-                        endTime = date.atTime(end).atZone(zone).toInstant().toEpochMilli(),
+                        id = cell(0).toLong(),
+                        date = if (exact) cell(14).toLong() else date.atStartOfDay(zone).toInstant().toEpochMilli(),
+                        startTime = if (exact) cell(15).toLong() else date.atTime(start).atZone(zone).toInstant().toEpochMilli(),
+                        endTime = if (exact) cell(16).toLong() else (if (end < start) date.plusDays(1) else date).atTime(end).atZone(zone).toInstant().toEpochMilli(),
+                        equipmentId = if (cell(17) == "1") null else cell(12).takeIf { exact || it.isNotEmpty() },
+                        isPublicHoliday = cell(13) == "1",
                         unpaidBreakMinutes = getCellValueAsString(row.getCell(4), evaluator).toDouble().toInt(),
                         notes = getCellValueAsString(row.getCell(5), evaluator),
-                        shiftType = try { ShiftType.valueOf(getCellValueAsString(row.getCell(6), evaluator)) } catch(e: Exception) { ShiftType.WORK },
-                        totalHoursOverride = getCellValueAsString(row.getCell(7), evaluator).toFloat().takeIf { it >= 0 },
+                        shiftType = ShiftType.valueOf(getCellValueAsString(row.getCell(6), evaluator)),
+                        totalHoursOverride = if (getCellValueAsString(shiftSheet.getRow(0).getCell(18), evaluator) == "OverrideIsNull") {
+                            if (cell(18) == "1") null else cell(7).toFloat()
+                        } else cell(7).toFloat().takeIf { it >= 0 },
                         expenseAmount = getCellValueAsString(row.getCell(8), evaluator).toFloatOrNull() ?: 0.0f,
                         nightShiftAllowance = getCellValueAsString(row.getCell(9), evaluator).toDouble() == 1.0,
                         callOutRounded = getCellValueAsString(row.getCell(10), evaluator).toDouble() == 1.0,
                         isLive = getCellValueAsString(row.getCell(11), evaluator).toDouble() == 1.0
                     )
                     shifts.add(shift)
-                } catch (e: Exception) { logE("Failed to parse shift row $i", e) }
+                } catch (e: Exception) { throw IllegalArgumentException("Invalid shift row ${i + 1}", e) }
             }
 
             // Parse Comments
-            val commentSheet = workbook.getSheet("Comments")
-            if (commentSheet != null) {
+            val commentSheet = requireNotNull(workbook.getSheet("Comments")) { "Comments sheet missing" }
+            run {
                 for (i in 1..commentSheet.lastRowNum) {
-                    val row = commentSheet.getRow(i) ?: continue
+                    val row = requireNotNull(commentSheet.getRow(i)) { "Missing comment row $i" }
                     val pid = getCellValueAsString(row.getCell(0), evaluator)
                     val comm = getCellValueAsString(row.getCell(1), evaluator)
-                    if (pid.isNotEmpty()) comments.add(PeriodComment(pid, comm))
+                    require(pid.isNotEmpty()) { "Missing comment ID" }
+                    comments.add(PeriodComment(pid, comm))
                 }
             }
 
             // Parse Settings
-            val settingsSheet = workbook.getSheet("Settings")
-            if (settingsSheet != null) {
+            val settingsSheet = requireNotNull(workbook.getSheet("Settings")) { "Settings sheet missing" }
+            run {
                 val sMap = mutableMapOf<String, String>()
                 for (i in 1..settingsSheet.lastRowNum) {
-                    val row = settingsSheet.getRow(i) ?: continue
+                    val row = requireNotNull(settingsSheet.getRow(i)) { "Missing settings row $i" }
                     val k = getCellValueAsString(row.getCell(0), evaluator)
                     val v = getCellValueAsString(row.getCell(1), evaluator)
+                    require(k.isNotEmpty() && !sMap.containsKey(k)) { "Invalid or duplicate setting" }
                     sMap[k] = v
                 }
                 
+                require(sMap.isNotEmpty()) { "Settings are empty" }
+                workbook.getSheet("BackupInfo")?.let { manifest ->
+                    require(getCellValueAsString(manifest.getRow(0).getCell(1), evaluator) == "TimeSheet-2") { "Unsupported backup format" }
+                    require(getCellValueAsString(manifest.getRow(1).getCell(1), evaluator).toInt() == shifts.size) { "Shift count mismatch" }
+                    require(getCellValueAsString(manifest.getRow(2).getCell(1), evaluator).toInt() == comments.size) { "Comment count mismatch" }
+                    require(getCellValueAsString(manifest.getRow(3).getCell(1), evaluator).toInt() == sMap.size) { "Settings count mismatch" }
+                }
                 if (sMap.isNotEmpty()) {
                     settings = UserSettings(
                         userName = sMap["userName"] ?: "",
@@ -227,7 +298,10 @@ class ExcelBackupManager(private val context: Context) {
                         showLeaveAsDays = sMap["showLeaveAsDays"]?.toBoolean() ?: false,
                         showReportTitle = sMap["showReportTitle"]?.toBoolean() ?: true,
                         reportTitle = sMap["reportTitle"] ?: "Timesheet Report",
-                        userSignature = sMap["userSignature"].takeIf { it?.isNotEmpty() == true },
+                        userSignature = if (sMap["userSignatureIsNull"] == "true") null else sMap["userSignature"]?.takeIf { it.isNotEmpty() }
+                            ?: sMap.entries.filter { it.key.startsWith("userSignaturePart_") }
+                                .sortedBy { it.key.substringAfterLast('_').toInt() }
+                                .joinToString("") { it.value }.takeIf { it.isNotEmpty() || sMap["userSignatureIsNull"] == "false" },
                         workShiftColor = sMap["workShiftColor"]?.toLongOrNull() ?: 0xFFE0E0E0,
                         ptoShiftColor = sMap["ptoShiftColor"]?.toLongOrNull() ?: 0xFFC8E6C9,
                         holidayShiftColor = sMap["holidayShiftColor"]?.toLongOrNull() ?: 0xFFBBDEFB,
@@ -239,15 +313,31 @@ class ExcelBackupManager(private val context: Context) {
                         nightShiftRateEnabled = sMap["nightShiftEnabled"]?.toBoolean() ?: false,
                         nightShiftAllowanceAmount = sMap["nightAllowance"]?.toFloatOrNull() ?: 30f,
                         callOutMinimumHours = sMap["callOutMin"]?.toFloatOrNull() ?: 3f,
-                        liveModeEnabled = sMap["liveModeEnabled"]?.toBoolean() ?: false
+                        liveModeEnabled = sMap["liveModeEnabled"]?.toBoolean() ?: false,
+                        defaultNotes = sMap["defaultNotes"] ?: "",
+                        defaultSiteId = sMap["defaultSiteId"] ?: "",
+                        useDefaultNotes = sMap["useDefaultNotes"]?.toBooleanStrictOrNull() ?: false,
+                        useDefaultSiteId = sMap["useDefaultSiteId"]?.toBooleanStrictOrNull() ?: false,
+                        showEarnings = sMap["showEarnings"]?.toBooleanStrictOrNull() ?: false,
+                        dailyOvertimeHours = sMap["dailyOvertimeHours"]?.toFloatOrNull() ?: 8.0f,
+                        callOutRoundingEnabled = sMap["callOutRoundingEnabled"]?.toBooleanStrictOrNull() ?: false,
+                        entryShowMealExpense = sMap["entryShowMealExpense"]?.toBooleanStrictOrNull() ?: false,
+                        entryShowNightAllowance = sMap["entryShowNightAllowance"]?.toBooleanStrictOrNull() ?: false,
+                        entryShowCallOut = sMap["entryShowCallOut"]?.toBooleanStrictOrNull() ?: false,
+                        liveShiftActiveStatus = sMap["liveShiftActiveStatus"]?.let { LiveStatus.valueOf(it) } ?: LiveStatus.OFF_DUTY,
+                        liveShiftStartTime = sMap["liveShiftStartTime"]?.toLongOrNull() ?: 0L,
+                        liveShiftLastStatusChangeTime = sMap["liveShiftLastStatusChangeTime"]?.toLongOrNull() ?: 0L,
+                        liveShiftAccumulatedBreakMs = sMap["liveShiftAccumulatedBreakMs"]?.toLongOrNull() ?: 0L,
+                        liveShiftIsCallOut = sMap["liveShiftIsCallOut"]?.toBooleanStrictOrNull() ?: false,
+                        liveShiftHasMealAllowance = sMap["liveShiftHasMealAllowance"]?.toBooleanStrictOrNull() ?: false,
+                        liveShiftNotes = sMap["liveShiftNotes"] ?: ""
                     )
                 }
             }
 
-            workbook.close()
-        } catch (e: Exception) {
-            logE("Import failed", e)
         }
+        require(comments.map { it.periodId }.distinct().size == comments.size) { "Duplicate comment IDs" }
+        require(shifts.map { it.id }.filter { it != 0L }.distinct().size == shifts.count { it.id != 0L }) { "Duplicate shift IDs" }
 
         return Triple(shifts, comments, settings)
     }

@@ -39,8 +39,10 @@ enum class SettingsSubMenu {
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onExportBackup: (android.net.Uri) -> Unit,
-    onImportBackup: (android.net.Uri) -> Unit
+    onImportBackup: (android.net.Uri) -> Unit,
+    onExportRecovery: (android.net.Uri) -> Unit
 ) {
     val settings by viewModel.userSettings.collectAsState()
     var currentSubMenu by remember { mutableStateOf(SettingsSubMenu.MAIN) }
@@ -50,8 +52,12 @@ fun SettingsScreen(
     val isNumber = { text: String -> text.isEmpty() || text.matches(Regex("""^\d*\.?\d*$""")) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri: android.net.Uri? -> uri?.let { onExportBackup(it) } }
+
+    val recoveryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri: android.net.Uri? -> uri?.let { onExportRecovery(it) } }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -121,9 +127,13 @@ fun SettingsScreen(
 
                     HorizontalDivider()
                     
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
                     Text("Change Log", style = MaterialTheme.typography.titleMedium)
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("v1.4", fontWeight = FontWeight.Bold)
+                            Text("• Verified backups and safer restores.\n• In-app update checks.\n• New FW Timesheets installation.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             Text("v1.3", fontWeight = FontWeight.Bold)
                             Text("• Dash Swiping: Swipe left/right on the dashboard to change weeks.\n• Live Mode Notes: Add/edit notes while tracking a live shift.\n• Public Holiday Worked: Option to mark standard shifts as worked on a public holiday.\n• PH Stats & Reports: Added PH counter to stats and indicators to all reports.", style = MaterialTheme.typography.bodySmall)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -134,7 +144,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(32.dp))
                     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Version 1.3", style = MaterialTheme.typography.labelSmall)
+                        Text("Version " + (androidx.compose.ui.platform.LocalContext.current.packageManager.getPackageInfo(androidx.compose.ui.platform.LocalContext.current.packageName, 0).versionName ?: "unknown"), style = MaterialTheme.typography.labelSmall)
                         Text("Created by Jesse Walls", style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -248,12 +258,18 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Show Notes Field"); Switch(checked = settings.entryShowNotes, onCheckedChange = { viewModel.updateSettings(settings.copy(entryShowNotes = it)) }) }
                     HorizontalDivider()
                     Text("Backup & Cleanup", style = MaterialTheme.typography.titleMedium)
+                    Text("Backups include your shifts, comments and settings. Keep a verified copy outside the app.", style = MaterialTheme.typography.bodySmall)
                     Button(onClick = { 
-                        val dateStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy"))
+                        val dateStr = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
                         exportLauncher.launch("Timesheet_Backup_$dateStr.xlsx") 
                     }, modifier = Modifier.fillMaxWidth()) { Text("Export Excel Backup") }
                     OutlinedButton(onClick = { importLauncher.launch("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") }, modifier = Modifier.fillMaxWidth()) { Text("Import Excel Backup") }
                     
+                    OutlinedButton(onClick = {
+                        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
+                        recoveryLauncher.launch("Timesheet_Recovery_$stamp.xlsx")
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Recovery Copy") }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { showResetConfirm = true }, modifier = Modifier.weight(1f)) {
                             Text("Reset Settings")

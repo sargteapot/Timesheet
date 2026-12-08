@@ -46,14 +46,14 @@ class TimesheetFormatterTest {
         println(output)
         
         assertTrue(output.contains("Name: Jesse Walls"))
-        assertTrue(output.contains("Last day of pay: 18-May-2026"))
-        assertTrue(output.contains("Tuesday"))
+        assertTrue(output.contains("Last day of pay: 18 May 2026"))
+        assertTrue(output.contains("Tue\t12-May"))
         assertTrue(output.contains("12-May"))
         assertTrue(output.contains("6:30"))
         assertTrue(output.contains("20:00"))
         assertTrue(output.contains("1:00"))
-        assertTrue(output.contains("12:30:00"))
-        assertTrue(output.contains("Total Hours (HH:MM:SS): 12:30:00"))
+        assertTrue(output.contains("6:30\t20:00\t1:00\t12:30\n"))
+        assertTrue(output.contains("Total Hours (HH:MM:SS):\t12:30:00"))
         assertTrue(output.contains("Comments: Some notes"))
     }
 }

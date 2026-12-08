@@ -1,6 +1,7 @@
 package nz.co.fordwalls.timesheet.ui
 
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,6 +11,8 @@ import kotlinx.coroutines.test.setMain
 import nz.co.fordwalls.timesheet.data.model.ShiftEntry
 import nz.co.fordwalls.timesheet.data.model.ShiftType
 import nz.co.fordwalls.timesheet.data.repository.ShiftRepository
+import nz.co.fordwalls.timesheet.data.repository.UserPreferencesRepository
+import nz.co.fordwalls.timesheet.data.model.UserSettings
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,16 +25,19 @@ import java.time.ZoneId
 class ShiftEntryViewModelTest {
 
     private val repository = mockk<ShiftRepository>(relaxed = true)
+    private val userPrefs = mockk<UserPreferencesRepository>(relaxed = true)
     private val testDispatcher = UnconfinedTestDispatcher()
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        every { userPrefs.userSettingsFlow } returns flowOf(UserSettings())
+        every { repository.getRecentSiteIds() } returns flowOf(emptyList())
     }
 
     @Test
     fun `checkForConflicts detects conflict between WORK and PTO`() {
-        val viewModel = ShiftEntryViewModel(repository)
+        val viewModel = ShiftEntryViewModel(repository, userPrefs, null)
         val zoneId = ZoneId.systemDefault()
         val today = LocalDate.now()
         val todayMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
@@ -61,7 +67,7 @@ class ShiftEntryViewModelTest {
 
     @Test
     fun `checkForConflicts does not flag conflict when no overlap`() {
-        val viewModel = ShiftEntryViewModel(repository)
+        val viewModel = ShiftEntryViewModel(repository, userPrefs, null)
         val zoneId = ZoneId.systemDefault()
         val today = LocalDate.now()
         val todayMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
