@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8] - Functional settings and release automation
+
+- Pay-period dashboard view uses configured weekly, calendar-monthly or anchored fortnightly cycles. Anchor is user-selected and backed up in Excel; missing anchors use a clearly explained weekly fallback.
+- Previous/next and trend navigation use actual period boundaries. Existing Day, Week and Month views remain available.
+- Respect report-comment visibility in exported files, use configured work-day hours for new shift defaults, detect overlaps across adjacent dates.
+- Signed release workflow runs on main version changes, retains manual dispatch, tests before signing and skips existing releases.
+
 ## [1.7] - Settings organisation
 
 - Group settings by work and earnings, personalisation, and app/data.

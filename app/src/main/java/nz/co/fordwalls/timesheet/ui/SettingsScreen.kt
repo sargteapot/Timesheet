@@ -274,11 +274,33 @@ fun SettingsScreen(
                     ScrollableTabRow(selectedTabIndex = WeekStartDay.entries.indexOf(settings.weekStartDay), edgePadding = 0.dp, divider = {}) {
                         WeekStartDay.entries.forEach { day -> Tab(selected = settings.weekStartDay == day, onClick = { viewModel.updateSettings { latest -> latest.copy(weekStartDay = day) } }, text = { Text(day.name.take(3)) }) }
                     }
-                    Text("Saved pay cycle (reference only)", style = MaterialTheme.typography.labelMedium)
-                    Text("Dashboard ranges are controlled by Day, Week or Month in Appearance & dashboard; fortnightly payroll anchoring is not yet implemented.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Payroll cycle", style = MaterialTheme.typography.labelMedium)
+                    Text("Select Pay period in Appearance & dashboard to use this cycle. Weekly follows the week start; monthly follows the calendar month.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PayPeriodType.entries.forEach { type -> FilterChip(selected = settings.payPeriodType == type, onClick = { viewModel.updateSettings { latest -> latest.copy(payPeriodType = type) } }, label = { Text(type.name.replace("_", " ")) }) }
+                        PayPeriodType.entries.forEach { type -> FilterChip(selected = settings.payPeriodType == type, onClick = { viewModel.updateSettings { latest -> latest.copy(payPeriodType = type) } }, label = { Text(when (type) { PayPeriodType.WEEKLY -> "Weekly"; PayPeriodType.BI_WEEKLY -> "Fortnightly"; PayPeriodType.MONTHLY -> "Monthly" }) }) }
                     }
+                    if (settings.payPeriodType == PayPeriodType.BI_WEEKLY) {
+                        var showAnchorPicker by remember { mutableStateOf(false) }
+                        val anchor = runCatching { java.time.LocalDate.parse(settings.payPeriodAnchor) }.getOrNull()
+                        Text(if (anchor == null) "Choose a known first day of a fortnightly pay period. Until then, Pay period displays a weekly range." else "Fortnight starts anchored to " + anchor.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = { showAnchorPicker = true }, modifier = Modifier.fillMaxWidth()) { Text(if (anchor == null) "Choose period start" else "Change period start") }
+                        if (showAnchorPicker) {
+                            val picker = rememberDatePickerState(initialSelectedDateMillis = anchor?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli())
+                            DatePickerDialog(onDismissRequest = { showAnchorPicker = false }, confirmButton = {
+                                TextButton(enabled = picker.selectedDateMillis != null, onClick = {
+                                    picker.selectedDateMillis?.let { millis ->
+                                        val date = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+                                        viewModel.updateSettings { it.copy(payPeriodAnchor = date) }
+                                    }
+                                    showAnchorPicker = false
+                                }) { Text("Save") }
+                            }, dismissButton = { TextButton(onClick = { showAnchorPicker = false }) { Text("Cancel") } }) {
+                                DatePicker(state = picker)
+                            }
+                        }
+                    }
+                    Button(onClick = { viewModel.updateSettings { it.copy(dashboardView = DashboardView.PAY_PERIOD) } }, modifier = Modifier.fillMaxWidth()) { Text("Use pay period on dashboard") }
+
                     }
                 }
 
@@ -393,7 +415,7 @@ fun SettingsScreen(
                     FwSettingsGroup("Dashboard") {
                     Text("Default Dashboard View", style = MaterialTheme.typography.labelMedium)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DashboardView.entries.forEach { view -> FilterChip(selected = settings.dashboardView == view, onClick = { viewModel.updateSettings { latest -> latest.copy(dashboardView = view) } }, label = { Text(view.name) }) }
+                        DashboardView.entries.forEach { view -> FilterChip(selected = settings.dashboardView == view, onClick = { viewModel.updateSettings { latest -> latest.copy(dashboardView = view) } }, label = { Text(if (view == DashboardView.PAY_PERIOD) "Pay period" else view.name.lowercase().replaceFirstChar { it.uppercase() }) }) }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) { Text("Detailed Shift View"); Text("Show start/finish times on Dashboard", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
