@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import nz.co.fordwalls.timesheet.data.model.*
 
 enum class SettingsSubMenu {
-    MAIN, APPEARANCE, PREMIUM, GLOBAL, REPORT, DATA_DEFAULTS, STATS_DEFAULTS, PAY_HISTORY
+    MAIN, PAY, PAY_HISTORY, PREMIUM, OVERTIME, CYCLE, ENTRY, HOURS, APPEARANCE, REPORT, BACKUP, DANGER, ABOUT
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,12 +51,21 @@ fun SettingsScreen(
     onExportRecovery: (android.net.Uri) -> Unit
 ) {
     val settings by viewModel.userSettings.collectAsState()
-    var currentSubMenu by remember { mutableStateOf(SettingsSubMenu.MAIN) }
+    var currentSubMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.MAIN) }
+    fun navigate(menu: SettingsSubMenu) {
+        viewModel.persistSettings()
+        currentSubMenu = menu
+    }
+    fun parent(menu: SettingsSubMenu) = when (menu) {
+        SettingsSubMenu.PAY_HISTORY, SettingsSubMenu.PREMIUM, SettingsSubMenu.OVERTIME, SettingsSubMenu.CYCLE -> SettingsSubMenu.PAY
+        SettingsSubMenu.DANGER -> SettingsSubMenu.BACKUP
+        else -> SettingsSubMenu.MAIN
+    }
     val scrollState = rememberScrollState()
     LaunchedEffect(currentSubMenu) { scrollState.scrollTo(0) }
     androidx.activity.compose.BackHandler(enabled = currentSubMenu != SettingsSubMenu.MAIN) {
         viewModel.persistSettings()
-        currentSubMenu = SettingsSubMenu.MAIN
+        currentSubMenu = parent(currentSubMenu)
     }
     
     // Numerical validation helper
@@ -87,27 +97,32 @@ fun SettingsScreen(
                 title = { 
                     Text(when(currentSubMenu) {
                         SettingsSubMenu.MAIN -> "Settings"
-                        SettingsSubMenu.APPEARANCE -> "Appearance"
-                        SettingsSubMenu.PREMIUM -> "Pay & allowances"
+                        SettingsSubMenu.PAY -> "Pay & allowances"
                         SettingsSubMenu.PAY_HISTORY -> "Pay rate history"
-                        SettingsSubMenu.GLOBAL -> "Global Preferences"
-                        SettingsSubMenu.REPORT -> "Report Settings"
-                        SettingsSubMenu.DATA_DEFAULTS -> "Data & Defaults"
-                        SettingsSubMenu.STATS_DEFAULTS -> "Statistics & Leave Defaults"
+                        SettingsSubMenu.PREMIUM -> "Default pay rates"
+                        SettingsSubMenu.OVERTIME -> "Overtime"
+                        SettingsSubMenu.CYCLE -> "Week & pay cycle"
+                        SettingsSubMenu.ENTRY -> "Shift entry & tracking"
+                        SettingsSubMenu.HOURS -> "Work & leave defaults"
+                        SettingsSubMenu.APPEARANCE -> "Appearance & dashboard"
+                        SettingsSubMenu.REPORT -> "Profile & reports"
+                        SettingsSubMenu.BACKUP -> "Backups & recovery"
+                        SettingsSubMenu.DANGER -> "Reset & delete"
+                        SettingsSubMenu.ABOUT -> "About & updates"
                     })
                 },
                 navigationIcon = {
                     IconButton(onClick = { 
                         viewModel.persistSettings() // Final safety save
                         if (currentSubMenu == SettingsSubMenu.MAIN) onBack() 
-                        else currentSubMenu = SettingsSubMenu.MAIN 
+                        else currentSubMenu = parent(currentSubMenu) 
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 }
             )
         }
     ) { innerPadding ->
         Column(
-            modifier = Modifier.padding(innerPadding).fillMaxWidth().padding(horizontal = 20.dp).verticalScroll(scrollState),
+            modifier = Modifier.padding(innerPadding).fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(scrollState).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (currentSubMenu) {
@@ -123,14 +138,41 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    Text("Profile", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = viewModel.userName,
-                        onValueChange = { viewModel.userName = it },
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() },
-                        label = { Text("User Name") }
-                    )
-                    
+                    FwSettingsGroup("Work & earnings") {
+                        FwSettingsLink("Pay & allowances", "Pay history, rates, overtime and pay periods") { navigate(SettingsSubMenu.PAY) }
+                        HorizontalDivider()
+                        FwSettingsLink("Shift entry & tracking", "Live mode, entry fields and auto-fill") { navigate(SettingsSubMenu.ENTRY) }
+                        HorizontalDivider()
+                        FwSettingsLink("Work & leave defaults", "Standard hours for work and leave") { navigate(SettingsSubMenu.HOURS) }
+                    }
+                    FwSettingsGroup("Personalisation") {
+                        FwSettingsLink("Appearance & dashboard", "Theme, colours, time format and statistics") { navigate(SettingsSubMenu.APPEARANCE) }
+                        HorizontalDivider()
+                        FwSettingsLink("Profile & reports", "Your name, report layout and signature") { navigate(SettingsSubMenu.REPORT) }
+                    }
+                    FwSettingsGroup("App & data") {
+                        FwSettingsLink("Backups & recovery", "Excel exports, imports and recovery copies") { navigate(SettingsSubMenu.BACKUP) }
+                        HorizontalDivider()
+                        FwSettingsLink("About & updates", "Installed version, updates and changelog") { navigate(SettingsSubMenu.ABOUT) }
+                    }
+                }
+
+                SettingsSubMenu.PAY -> {
+                    FwSettingsGroup("Pay configuration") {
+                        FwSettingsLink("Pay rate history", "Effective-dated profiles for historical earnings") { navigate(SettingsSubMenu.PAY_HISTORY) }
+                        HorizontalDivider()
+                        FwSettingsLink("Default pay rates & allowances", "Base rate, hourly extras, tools, night and call-out") { navigate(SettingsSubMenu.PREMIUM) }
+                        HorizontalDivider()
+                        FwSettingsLink("Overtime", "Weekly threshold and multiplier") { navigate(SettingsSubMenu.OVERTIME) }
+                        HorizontalDivider()
+                        FwSettingsLink("Week & pay cycle", "Week start and saved payroll cycle") { navigate(SettingsSubMenu.CYCLE) }
+                    }
+                }
+
+                SettingsSubMenu.PAY_HISTORY -> PayHistoryPanel(settings, viewModel)
+
+                SettingsSubMenu.PREMIUM -> {
+                    FwSettingsGroup("Base rate") {
                     val rateError = viewModel.hourlyRate.isNotEmpty() && viewModel.hourlyRate.toFloatOrNull() == null
                     OutlinedTextField(
                         value = viewModel.hourlyRate,
@@ -143,132 +185,124 @@ fun SettingsScreen(
                     )
 
                     Text("Default pay is used for estimates only until dated pay history is entered. Add a dated profile for each pay change.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider()
-                    FwSettingsLink("Pay rate history", "Dated rates and historical earnings") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.PAY_HISTORY }
-                    FwSettingsLink("Dashboard Appearance", "Colors, Dark Mode, and Detailed View") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.APPEARANCE }
-                    FwSettingsLink("Global Preferences", "Live Mode, Formats, and Cycle Config") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.GLOBAL }
-                    FwSettingsLink("Report Settings", "Titles, Signatures, and Field Visibility") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.REPORT }
-                    FwSettingsLink("Data & Auto-fill Defaults", "Backup, Site IDs, and Default Notes") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.DATA_DEFAULTS }
-                    FwSettingsLink("Pay & allowances", "Overtime, Allowances, and Call-outs") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.PREMIUM }
-                    FwSettingsLink("Statistics & Leave Defaults", "Per-leave standard hours and trends") { viewModel.persistSettings(); currentSubMenu = SettingsSubMenu.STATS_DEFAULTS }
-
-                    HorizontalDivider()
+                    }
+                    FwSettingsGroup("Hourly & tool allowances") {
+                    Text("These values initialise new dated profiles. Existing dated profiles are unchanged when defaults change.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Optional extras. Enter zero to disable. Hourly additions are paid on actual worked time, not leave or call-out top-ups.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = viewModel.hourlyAllowanceLabel,
+                        onValueChange = { viewModel.hourlyAllowanceLabel = it.take(80) },
+                        label = { Text("Hourly allowance name") },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    OutlinedTextField(value = viewModel.hourlyAllowanceRate,
+                        onValueChange = { if (isNumber(it)) viewModel.hourlyAllowanceRate = it },
+                        label = { Text("Extra per worked hour ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    OutlinedTextField(value = viewModel.toolAllowanceAmount,
+                        onValueChange = { if (isNumber(it)) viewModel.toolAllowanceAmount = it },
+                        label = { Text("Tool allowance ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    ToolAllowanceBasis.entries.forEach { basis ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = viewModel.toolAllowanceBasis == basis, onClick = {
+                                viewModel.toolAllowanceBasis = basis
+                                viewModel.persistSettings()
+                            })
+                            Text(when (basis) {
+                                ToolAllowanceBasis.PER_HOUR -> "Per worked hour"
+                                ToolAllowanceBasis.PER_WORK_DAY -> "Per day worked"
+                                ToolAllowanceBasis.PER_WORK_WEEK -> "Per week with work"
+                            })
+                        }
+                    }
+                    Text("Fixed weekly amounts count once for each configured week containing work in the selected range.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { viewModel.persistSettings() }, modifier = Modifier.fillMaxWidth()) { Text("Save pay defaults") }
+                    }
+                    FwSettingsGroup("Night & call-out") {
+                    val callErr = viewModel.callOutMinimumHours.isNotEmpty() && viewModel.callOutMinimumHours.toFloatOrNull() == null
+                    OutlinedTextField(
+                        value = viewModel.callOutMinimumHours,
+                        onValueChange = { if (isNumber(it)) viewModel.callOutMinimumHours = it },
+                        isError = callErr,
+                        label = { Text("Standard Call-Out Hours") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !callErr) viewModel.persistSettings() }
+                    )
                     
-                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
-                    Text("Change Log", style = MaterialTheme.typography.titleMedium)
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("v1.6", fontWeight = FontWeight.Bold)
-                            Text("Dated pay profiles, FW visual identity and reorganised settings.", style = MaterialTheme.typography.bodySmall)
-                            HorizontalDivider()
-                            Text("v1.5", fontWeight = FontWeight.Bold)
-                            Text("• Daily local backups.\n• Overnight and live-shift fixes.\n• Input validation and weekly overtime corrections.", style = MaterialTheme.typography.bodySmall)
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Text("v1.4", fontWeight = FontWeight.Bold)
-                            Text("• Verified backups and safer restores.\n• In-app update checks.\n• New FW Timesheets installation.", style = MaterialTheme.typography.bodySmall)
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Text("v1.3", fontWeight = FontWeight.Bold)
-                            Text("• Dash Swiping: Swipe left/right on the dashboard to change weeks.\n• Live Mode Notes: Add/edit notes while tracking a live shift.\n• Public Holiday Worked: Option to mark standard shifts as worked on a public holiday.\n• PH Stats & Reports: Added PH counter to stats and indicators to all reports.", style = MaterialTheme.typography.bodySmall)
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Text("v1.2", fontWeight = FontWeight.Bold)
-                            Text("• Absolute Persistence: Resolved input flickering.\n• Fixed User Name stability.\n• Optimized background data management.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(32.dp))
-                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Version " + (androidx.compose.ui.platform.LocalContext.current.packageManager.getPackageInfo(androidx.compose.ui.platform.LocalContext.current.packageName, 0).versionName ?: "unknown"), style = MaterialTheme.typography.labelSmall)
-                        Text("Created by Jesse Walls", style = MaterialTheme.typography.labelMedium)
+                    val nightErr = viewModel.nightShiftAllowanceAmount.isNotEmpty() && viewModel.nightShiftAllowanceAmount.toFloatOrNull() == null
+                    OutlinedTextField(
+                        value = viewModel.nightShiftAllowanceAmount,
+                        onValueChange = { if (isNumber(it)) viewModel.nightShiftAllowanceAmount = it },
+                        isError = nightErr,
+                        label = { Text("Night Allowance Amount ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !nightErr) viewModel.persistSettings() }
+                    )
                     }
                 }
 
-                SettingsSubMenu.PAY_HISTORY -> PayHistoryPanel(settings, viewModel)
-
-                SettingsSubMenu.APPEARANCE -> {
-                    Text("Theme Mode", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(selected = settings.themeMode == mode, onClick = { viewModel.updateSettings { latest -> latest.copy(themeMode = mode) } }, label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) })
-                        }
+                SettingsSubMenu.OVERTIME -> {
+                    FwSettingsGroup("Default overtime rules") {
+                    FwSwitch("Enable Overtime Multipliers", settings.overtimeThresholdEnabled) { enabled -> viewModel.updateSettings { it.copy(overtimeThresholdEnabled = enabled) } }
+                    if (settings.overtimeThresholdEnabled) {
+                        val weeklyErr = viewModel.weeklyOvertimeHours.isNotEmpty() && viewModel.weeklyOvertimeHours.toFloatOrNull() == null
+                        OutlinedTextField(
+                            value = viewModel.weeklyOvertimeHours,
+                            onValueChange = { if (isNumber(it)) viewModel.weeklyOvertimeHours = it },
+                            isError = weeklyErr,
+                            label = { Text("Weekly Threshold (Hours)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !weeklyErr) viewModel.persistSettings() }
+                        )
+                        val multErr = viewModel.overtimeMultiplier.isNotEmpty() && viewModel.overtimeMultiplier.toFloatOrNull() == null
+                        OutlinedTextField(
+                            value = viewModel.overtimeMultiplier,
+                            onValueChange = { if (isNumber(it)) viewModel.overtimeMultiplier = it },
+                            isError = multErr,
+                            label = { Text("Overtime Multiplier (e.g. 1.5)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !multErr) viewModel.persistSettings() }
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) { Text("Detailed Shift View"); Text("Show start/finish times on Dashboard", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Switch(checked = settings.showDetailedView, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(showDetailedView = it) } })
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show Earnings on Dashboard")
-                        Switch(checked = settings.showEarningsOnDashboard, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(showEarningsOnDashboard = it) } })
-                    }
-                    HorizontalDivider()
-                    Text("Shift Colors", style = MaterialTheme.typography.titleMedium)
-                    ColorPickerRow("Work", settings.workShiftColor) { viewModel.updateSettings { latest -> latest.copy(workShiftColor = it) } }
-                    ColorPickerRow("PTO", settings.ptoShiftColor) { viewModel.updateSettings { latest -> latest.copy(ptoShiftColor = it) } }
-                    ColorPickerRow("Holiday", settings.holidayShiftColor) { viewModel.updateSettings { latest -> latest.copy(holidayShiftColor = it) } }
-                    ColorPickerRow("Sick", settings.sickShiftColor) { viewModel.updateSettings { latest -> latest.copy(sickShiftColor = it) } }
-                    ColorPickerRow("Bereavement", settings.bereavementShiftColor) { viewModel.updateSettings { latest -> latest.copy(bereavementShiftColor = it) } }
                 }
 
-                SettingsSubMenu.GLOBAL -> {
-                    Text("Tracking Modes", style = MaterialTheme.typography.titleMedium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) { Text("Live Mode"); Text("Show real-time tracker alongside manual entry", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Switch(checked = settings.liveModeEnabled, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(liveModeEnabled = it) } })
-                    }
-                    HorizontalDivider()
-                    Text("Cycle Configuration", style = MaterialTheme.typography.titleMedium)
+                SettingsSubMenu.CYCLE -> {
+                    FwSettingsGroup("Week & pay cycle") {
                     Text("Week Start Day", style = MaterialTheme.typography.labelMedium)
                     ScrollableTabRow(selectedTabIndex = WeekStartDay.entries.indexOf(settings.weekStartDay), edgePadding = 0.dp, divider = {}) {
                         WeekStartDay.entries.forEach { day -> Tab(selected = settings.weekStartDay == day, onClick = { viewModel.updateSettings { latest -> latest.copy(weekStartDay = day) } }, text = { Text(day.name.take(3)) }) }
                     }
                     Text("Saved pay cycle (reference only)", style = MaterialTheme.typography.labelMedium)
-                    Text("Dashboard ranges are controlled by Day, Week or Month below; fortnightly payroll anchoring is not yet implemented.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Dashboard ranges are controlled by Day, Week or Month in Appearance & dashboard; fortnightly payroll anchoring is not yet implemented.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PayPeriodType.entries.forEach { type -> FilterChip(selected = settings.payPeriodType == type, onClick = { viewModel.updateSettings { latest -> latest.copy(payPeriodType = type) } }, label = { Text(type.name.replace("_", " ")) }) }
                     }
-                    Text("Default Dashboard View", style = MaterialTheme.typography.labelMedium)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DashboardView.entries.forEach { view -> FilterChip(selected = settings.dashboardView == view, onClick = { viewModel.updateSettings { latest -> latest.copy(dashboardView = view) } }, label = { Text(view.name) }) }
                     }
-                    HorizontalDivider()
-                    Text("Time & Date Styles", style = MaterialTheme.typography.titleMedium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Use 24-Hour Format"); Switch(checked = settings.use24HourFormat, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(use24HourFormat = it) } }) }
+                }
+
+                SettingsSubMenu.ENTRY -> {
+                    FwSettingsGroup("Tracking & validation") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) { Text("Live Mode"); Text("Show real-time tracker alongside manual entry", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Switch(checked = settings.liveModeEnabled, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(liveModeEnabled = it) } })
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) { Text("Keyboard-based Input"); Text("Use text input instead of dials for time/date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Switch(checked = settings.useTextInputForDateTime, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(useTextInputForDateTime = it) } })
                     }
                     FwSwitch("Recent Site Suggestions", settings.useRecentSiteSuggestions) { enabled -> viewModel.updateSettings { it.copy(useRecentSiteSuggestions = enabled) } }
                     FwSwitch("Overlapping Shift Detection", settings.detectOverlappingShifts) { enabled -> viewModel.updateSettings { it.copy(detectOverlappingShifts = enabled) } }
-                }
-
-                SettingsSubMenu.REPORT -> {
-                    Text("Report Header", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Show Report Title", settings.showReportTitle) { enabled -> viewModel.updateSettings { it.copy(showReportTitle = enabled) } }
-                    if (settings.showReportTitle) {
-                        OutlinedTextField(
-                            value = viewModel.reportTitle,
-                            onValueChange = { viewModel.reportTitle = it },
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() },
-                            label = { Text("Report Title") }
-                        )
                     }
-                    HorizontalDivider()
-                    Text("Signatures", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Include Signature Line", settings.showSignatureLine) { enabled -> viewModel.updateSettings { it.copy(showSignatureLine = enabled) } }
-                    Button(onClick = { showSignaturePad = true }, modifier = Modifier.fillMaxWidth()) { Text(if (settings.userSignature == null) "Draw Digital Signature" else "Update Digital Signature") }
-                    HorizontalDivider()
-                    Text("Insights & Earnings", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Show Earnings on Report", settings.showEarningsOnReport) { enabled -> viewModel.updateSettings { it.copy(showEarningsOnReport = enabled) } }
-                    FwSwitch("Show Period Comments", settings.showPeriodComments) { enabled -> viewModel.updateSettings { it.copy(showPeriodComments = enabled) } }
-                    HorizontalDivider()
-                    Text("Table Visibility", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Show Date Range", settings.showPeriod) { enabled -> viewModel.updateSettings { it.copy(showPeriod = enabled) } }
-                    FwSwitch("Show Last Day of Pay", settings.showLastDayOfPay) { enabled -> viewModel.updateSettings { it.copy(showLastDayOfPay = enabled) } }
-                    FwSwitch("Show Site ID in Reports", settings.showReportSiteId) { enabled -> viewModel.updateSettings { it.copy(showReportSiteId = enabled) } }
-                    FwSwitch("Show Notes in Reports", settings.showReportNotes) { enabled -> viewModel.updateSettings { it.copy(showReportNotes = enabled) } }
-                }
-
-                SettingsSubMenu.DATA_DEFAULTS -> {
-                    Text("Auto-fill Defaults", style = MaterialTheme.typography.titleMedium)
+                    FwSettingsGroup("Entry fields") {
+                    FwSwitch("Show Site ID Field", settings.entryShowSiteId) { enabled -> viewModel.updateSettings { it.copy(entryShowSiteId = enabled) } }
+                    FwSwitch("Show Notes Field", settings.entryShowNotes) { enabled -> viewModel.updateSettings { it.copy(entryShowNotes = enabled) } }
+                    FwSwitch("Show Meal/Expenses", settings.entryShowMealExpense) { enabled -> viewModel.updateSettings { it.copy(entryShowMealExpense = enabled) } }
+                    FwSwitch("Show Night Allowance", settings.entryShowNightAllowance) { enabled -> viewModel.updateSettings { it.copy(entryShowNightAllowance = enabled) } }
+                    FwSwitch("Show Call-Out Toggle", settings.entryShowCallOut) { enabled -> viewModel.updateSettings { it.copy(entryShowCallOut = enabled) } }
+                    }
+                    FwSettingsGroup("Auto-fill") {
                     FwSwitch("Use Default Site ID", settings.useDefaultSiteId) { enabled -> viewModel.updateSettings { it.copy(useDefaultSiteId = enabled) } }
                     if (settings.useDefaultSiteId) {
                         OutlinedTextField(
@@ -287,38 +321,22 @@ fun SettingsScreen(
                             label = { Text("Default Notes") }
                         )
                     }
-                    HorizontalDivider()
-                    Text("Manual Entry Toggles", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Show Site ID Field", settings.entryShowSiteId) { enabled -> viewModel.updateSettings { it.copy(entryShowSiteId = enabled) } }
-                    FwSwitch("Show Notes Field", settings.entryShowNotes) { enabled -> viewModel.updateSettings { it.copy(entryShowNotes = enabled) } }
-                    HorizontalDivider()
-                    Text("Backup & Cleanup", style = MaterialTheme.typography.titleMedium)
-                    Text("A verified daily snapshot is saved privately when the app is open. Up to 14 daily copies are retained. Export a copy outside the app for protection against uninstall or phone loss.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { automaticLauncher.launch("FW_Timesheets_Automatic_Backup.xlsx") }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Automatic Backup") }
-                    Text("Backups include your shifts, comments and settings. Keep a verified copy outside the app.", style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { 
-                        val dateStr = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
-                        exportLauncher.launch("Timesheet_Backup_$dateStr.xlsx") 
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Excel Backup") }
-                    OutlinedButton(onClick = { importLauncher.launch("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") }, modifier = Modifier.fillMaxWidth()) { Text("Import Excel Backup") }
-                    
-                    OutlinedButton(onClick = {
-                        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
-                        recoveryLauncher.launch("Timesheet_Recovery_$stamp.xlsx")
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Recovery Copy") }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showResetConfirm = true }, modifier = Modifier.weight(1f)) {
-                            Text("Reset Settings")
-                        }
-                        Button(onClick = { showDeleteAllConfirm = true }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                            Text("Delete Data")
-                        }
                     }
                 }
 
-                SettingsSubMenu.STATS_DEFAULTS -> {
-                    Text("Standard Hours per Type", style = MaterialTheme.typography.titleMedium)
+                SettingsSubMenu.HOURS -> {
+                    FwSettingsGroup("Standard work hours") {
+                    val workErr = viewModel.standardWorkHours.isNotEmpty() && viewModel.standardWorkHours.toFloatOrNull() == null
+                    OutlinedTextField(
+                        value = viewModel.standardWorkHours,
+                        onValueChange = { if (isNumber(it)) viewModel.standardWorkHours = it },
+                        isError = workErr,
+                        label = { Text("Standard Day Hours (WORK)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !workErr) viewModel.persistSettings() }
+                    )
+                    }
+                    FwSettingsGroup("Standard leave hours") {
                     Text("Default hours used when adding leave entries", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -361,13 +379,40 @@ fun SettingsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !bereaveErr) viewModel.persistSettings() }
                     )
-
-                    HorizontalDivider()
-                    Text("Insight Controls", style = MaterialTheme.typography.titleMedium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { 
-                        Text("Show Visual Trends Chart")
-                        Switch(checked = settings.showHourTrends, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(showHourTrends = it) } }) 
                     }
+                }
+
+                SettingsSubMenu.APPEARANCE -> {
+                    FwSettingsGroup("Theme") {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(selected = settings.themeMode == mode, onClick = { viewModel.updateSettings { latest -> latest.copy(themeMode = mode) } }, label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    }
+                    FwSettingsGroup("Dashboard") {
+                    Text("Default Dashboard View", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashboardView.entries.forEach { view -> FilterChip(selected = settings.dashboardView == view, onClick = { viewModel.updateSettings { latest -> latest.copy(dashboardView = view) } }, label = { Text(view.name) }) }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) { Text("Detailed Shift View"); Text("Show start/finish times on Dashboard", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Switch(checked = settings.showDetailedView, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(showDetailedView = it) } })
+                    }
+                    FwSwitch("Show earnings on dashboard", settings.showEarningsOnDashboard) { enabled -> viewModel.updateSettings { it.copy(showEarningsOnDashboard = enabled) } }
+                    }
+                    FwSettingsGroup("Time format") {
+                    FwSwitch("Use 24-hour time format", settings.use24HourFormat) { enabled -> viewModel.updateSettings { it.copy(use24HourFormat = enabled) } }
+                    }
+                    FwSettingsGroup("Shift colours") {
+                    ColorPickerRow("Work", settings.workShiftColor) { viewModel.updateSettings { latest -> latest.copy(workShiftColor = it) } }
+                    ColorPickerRow("PTO", settings.ptoShiftColor) { viewModel.updateSettings { latest -> latest.copy(ptoShiftColor = it) } }
+                    ColorPickerRow("Holiday", settings.holidayShiftColor) { viewModel.updateSettings { latest -> latest.copy(holidayShiftColor = it) } }
+                    ColorPickerRow("Sick", settings.sickShiftColor) { viewModel.updateSettings { latest -> latest.copy(sickShiftColor = it) } }
+                    ColorPickerRow("Bereavement", settings.bereavementShiftColor) { viewModel.updateSettings { latest -> latest.copy(bereavementShiftColor = it) } }
+                    }
+                    FwSettingsGroup("Statistics") {
+                    FwSwitch("Show visual trends chart", settings.showHourTrends) { enabled -> viewModel.updateSettings { it.copy(showHourTrends = enabled) } }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Count Leave as Days")
@@ -375,101 +420,101 @@ fun SettingsScreen(
                         }
                         Switch(checked = settings.showLeaveAsDays, onCheckedChange = { viewModel.updateSettings { latest -> latest.copy(showLeaveAsDays = it) } })
                     }
+                    }
                 }
 
-                SettingsSubMenu.PREMIUM -> {
-                    Text("Entry Visibility", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Show Meal/Expenses", settings.entryShowMealExpense) { enabled -> viewModel.updateSettings { it.copy(entryShowMealExpense = enabled) } }
-                    FwSwitch("Show Night Allowance", settings.entryShowNightAllowance) { enabled -> viewModel.updateSettings { it.copy(entryShowNightAllowance = enabled) } }
-                    FwSwitch("Show Call-Out Toggle", settings.entryShowCallOut) { enabled -> viewModel.updateSettings { it.copy(entryShowCallOut = enabled) } }
-                    HorizontalDivider()
-                    Text("Standard Values", style = MaterialTheme.typography.titleMedium)
-                    
-                    val workErr = viewModel.standardWorkHours.isNotEmpty() && viewModel.standardWorkHours.toFloatOrNull() == null
+                SettingsSubMenu.REPORT -> {
+                    FwSettingsGroup("Profile") {
                     OutlinedTextField(
-                        value = viewModel.standardWorkHours,
-                        onValueChange = { if (isNumber(it)) viewModel.standardWorkHours = it },
-                        isError = workErr,
-                        label = { Text("Standard Day Hours (WORK)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !workErr) viewModel.persistSettings() }
+                        value = viewModel.userName,
+                        onValueChange = { viewModel.userName = it },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() },
+                        label = { Text("User Name") }
                     )
-                    
-                    val callErr = viewModel.callOutMinimumHours.isNotEmpty() && viewModel.callOutMinimumHours.toFloatOrNull() == null
-                    OutlinedTextField(
-                        value = viewModel.callOutMinimumHours,
-                        onValueChange = { if (isNumber(it)) viewModel.callOutMinimumHours = it },
-                        isError = callErr,
-                        label = { Text("Standard Call-Out Hours") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !callErr) viewModel.persistSettings() }
-                    )
-                    
-                    val nightErr = viewModel.nightShiftAllowanceAmount.isNotEmpty() && viewModel.nightShiftAllowanceAmount.toFloatOrNull() == null
-                    OutlinedTextField(
-                        value = viewModel.nightShiftAllowanceAmount,
-                        onValueChange = { if (isNumber(it)) viewModel.nightShiftAllowanceAmount = it },
-                        isError = nightErr,
-                        label = { Text("Night Allowance Amount ($)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !nightErr) viewModel.persistSettings() }
-                    )
+                    }
+                    FwSettingsGroup("Report title") {
+                    FwSwitch("Show Report Title", settings.showReportTitle) { enabled -> viewModel.updateSettings { it.copy(showReportTitle = enabled) } }
+                    if (settings.showReportTitle) {
+                        OutlinedTextField(
+                            value = viewModel.reportTitle,
+                            onValueChange = { viewModel.reportTitle = it },
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() },
+                            label = { Text("Report Title") }
+                        )
+                    }
+                    }
+                    FwSettingsGroup("Signature") {
+                    FwSwitch("Include Signature Line", settings.showSignatureLine) { enabled -> viewModel.updateSettings { it.copy(showSignatureLine = enabled) } }
+                    Button(onClick = { showSignaturePad = true }, modifier = Modifier.fillMaxWidth()) { Text(if (settings.userSignature == null) "Draw Digital Signature" else "Update Digital Signature") }
+                    }
+                    FwSettingsGroup("Report contents") {
+                    FwSwitch("Show Earnings on Report", settings.showEarningsOnReport) { enabled -> viewModel.updateSettings { it.copy(showEarningsOnReport = enabled) } }
+                    FwSwitch("Show Period Comments", settings.showPeriodComments) { enabled -> viewModel.updateSettings { it.copy(showPeriodComments = enabled) } }
+                    FwSwitch("Show Date Range", settings.showPeriod) { enabled -> viewModel.updateSettings { it.copy(showPeriod = enabled) } }
+                    FwSwitch("Show Last Day of Pay", settings.showLastDayOfPay) { enabled -> viewModel.updateSettings { it.copy(showLastDayOfPay = enabled) } }
+                    FwSwitch("Show Site ID in Reports", settings.showReportSiteId) { enabled -> viewModel.updateSettings { it.copy(showReportSiteId = enabled) } }
+                    FwSwitch("Show Notes in Reports", settings.showReportNotes) { enabled -> viewModel.updateSettings { it.copy(showReportNotes = enabled) } }
+                    }
+                }
 
-                    HorizontalDivider()
-                    Text("Default pay profile", style = MaterialTheme.typography.titleMedium)
-                    Text("These values initialise new dated profiles. Existing dated profiles are unchanged when defaults change.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Optional extras. Enter zero to disable. Hourly additions are paid on actual worked time, not leave or call-out top-ups.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = viewModel.hourlyAllowanceLabel,
-                        onValueChange = { viewModel.hourlyAllowanceLabel = it.take(80) },
-                        label = { Text("Hourly allowance name") },
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
-                    OutlinedTextField(value = viewModel.hourlyAllowanceRate,
-                        onValueChange = { if (isNumber(it)) viewModel.hourlyAllowanceRate = it },
-                        label = { Text("Extra per worked hour ($)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
-                    OutlinedTextField(value = viewModel.toolAllowanceAmount,
-                        onValueChange = { if (isNumber(it)) viewModel.toolAllowanceAmount = it },
-                        label = { Text("Tool allowance ($)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
-                    ToolAllowanceBasis.entries.forEach { basis ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = viewModel.toolAllowanceBasis == basis, onClick = {
-                                viewModel.toolAllowanceBasis = basis
-                                viewModel.persistSettings()
-                            })
-                            Text(when (basis) {
-                                ToolAllowanceBasis.PER_HOUR -> "Per worked hour"
-                                ToolAllowanceBasis.PER_WORK_DAY -> "Per day worked"
-                                ToolAllowanceBasis.PER_WORK_WEEK -> "Per week with work"
-                            })
+                SettingsSubMenu.BACKUP -> {
+                    FwSettingsGroup("Excel backup & restore") {
+                    Text("A verified daily snapshot is saved privately when the app is open. Up to 14 daily copies are retained. Export a copy outside the app for protection against uninstall or phone loss.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { automaticLauncher.launch("FW_Timesheets_Automatic_Backup.xlsx") }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Automatic Backup") }
+                    Text("Backups include your shifts, comments and settings. Keep a verified copy outside the app.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { 
+                        val dateStr = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
+                        exportLauncher.launch("Timesheet_Backup_$dateStr.xlsx") 
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Excel Backup") }
+                    OutlinedButton(onClick = { importLauncher.launch("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") }, modifier = Modifier.fillMaxWidth()) { Text("Import Excel Backup") }
+                    
+                    OutlinedButton(onClick = {
+                        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy_HH-mm-ss"))
+                        recoveryLauncher.launch("Timesheet_Recovery_$stamp.xlsx")
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Export Latest Recovery Copy") }
+                    }
+                    FwSettingsGroup("Advanced") {
+                        FwSettingsLink("Reset & delete", "Reset preferences or remove work records") { navigate(SettingsSubMenu.DANGER) }
+                    }
+                }
+
+                SettingsSubMenu.DANGER -> {
+                    FwSettingsGroup("Destructive actions") {
+                        Text("Export a fresh backup before changing or deleting records. Reset keeps dated pay history and active live-shift state.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { showResetConfirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Reset Settings") }
+                        OutlinedButton(onClick = { showDeleteAllConfirm = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete All Shift Data") }
+                    }
+                }
+
+                SettingsSubMenu.ABOUT -> {
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
+                    Text("Change Log", style = MaterialTheme.typography.titleMedium)
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("v1.7", fontWeight = FontWeight.Bold)
+                            Text("Settings regrouped by task with dedicated pay, entry, display and recovery screens.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider()
+                            Text("v1.6", fontWeight = FontWeight.Bold)
+                            Text("Dated pay profiles, FW visual identity and reorganised settings.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider()
+                            Text("v1.5", fontWeight = FontWeight.Bold)
+                            Text("• Daily local backups.\n• Overnight and live-shift fixes.\n• Input validation and weekly overtime corrections.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("v1.4", fontWeight = FontWeight.Bold)
+                            Text("• Verified backups and safer restores.\n• In-app update checks.\n• New FW Timesheets installation.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("v1.3", fontWeight = FontWeight.Bold)
+                            Text("• Dash Swiping: Swipe left/right on the dashboard to change weeks.\n• Live Mode Notes: Add/edit notes while tracking a live shift.\n• Public Holiday Worked: Option to mark standard shifts as worked on a public holiday.\n• PH Stats & Reports: Added PH counter to stats and indicators to all reports.", style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("v1.2", fontWeight = FontWeight.Bold)
+                            Text("• Absolute Persistence: Resolved input flickering.\n• Fixed User Name stability.\n• Optimized background data management.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text("Fixed weekly amounts count once for each configured week containing work in the selected range.", style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { viewModel.persistSettings() }, modifier = Modifier.fillMaxWidth()) { Text("Save allowance settings") }
-                    HorizontalDivider()
-                    Text("Overtime Calculations", style = MaterialTheme.typography.titleMedium)
-                    FwSwitch("Enable Overtime Multipliers", settings.overtimeThresholdEnabled) { enabled -> viewModel.updateSettings { it.copy(overtimeThresholdEnabled = enabled) } }
-                    if (settings.overtimeThresholdEnabled) {
-                        val weeklyErr = viewModel.weeklyOvertimeHours.isNotEmpty() && viewModel.weeklyOvertimeHours.toFloatOrNull() == null
-                        OutlinedTextField(
-                            value = viewModel.weeklyOvertimeHours,
-                            onValueChange = { if (isNumber(it)) viewModel.weeklyOvertimeHours = it },
-                            isError = weeklyErr,
-                            label = { Text("Weekly Threshold (Hours)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !weeklyErr) viewModel.persistSettings() }
-                        )
-                        val multErr = viewModel.overtimeMultiplier.isNotEmpty() && viewModel.overtimeMultiplier.toFloatOrNull() == null
-                        OutlinedTextField(
-                            value = viewModel.overtimeMultiplier,
-                            onValueChange = { if (isNumber(it)) viewModel.overtimeMultiplier = it },
-                            isError = multErr,
-                            label = { Text("Overtime Multiplier (e.g. 1.5)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && !multErr) viewModel.persistSettings() }
-                        )
+
+                    Spacer(modifier = Modifier.height(32.dp))
+                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Version " + (androidx.compose.ui.platform.LocalContext.current.packageManager.getPackageInfo(androidx.compose.ui.platform.LocalContext.current.packageName, 0).versionName ?: "unknown"), style = MaterialTheme.typography.labelSmall)
+                        Text("Created by Jesse Walls", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -481,7 +526,7 @@ fun SettingsScreen(
     }
 
     if (showResetConfirm) {
-        AlertDialog(onDismissRequest = { showResetConfirm = false }, title = { Text("Reset Settings?") }, text = { Text("This will restore all preferences (colors, rates, thresholds) to factory defaults. Your shifts will NOT be deleted.") }, confirmButton = { TextButton(onClick = { viewModel.resetToDefaults { showResetConfirm = false } }) { Text("Reset Everything") } }, dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") } })
+        AlertDialog(onDismissRequest = { showResetConfirm = false }, title = { Text("Reset Settings?") }, text = { Text("This resets most preferences to defaults, including report/signature and allowance defaults. Your shifts, base hourly rate, dated pay history and active live shift are preserved.") }, confirmButton = { TextButton(onClick = { viewModel.resetToDefaults { showResetConfirm = false } }) { Text("Reset Everything") } }, dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") } })
     }
 
     if (showSignaturePad) {
@@ -506,12 +551,10 @@ fun ColorPickerRow(label: String, selectedColor: Long, onColorSelected: (Long) -
     }
 }
 
-private fun Modifier.onFocusChanged(onFocusChanged: (androidx.compose.ui.focus.FocusState) -> Unit): Modifier = this.onFocusChanged { state -> onFocusChanged(state) }
-
 @Composable
 private fun FwSettingsLink(title: String, subtitle: String, onClick: () -> Unit) {
-    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -528,5 +571,14 @@ private fun FwSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Uni
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+@Composable
+private fun FwSettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }

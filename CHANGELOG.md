@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7] - Settings organisation
+
+- Group settings by work and earnings, personalisation, and app/data.
+- Put pay history, default rates, allowances, overtime and pay cycle together; move entry fields and auto-fill to shift tracking, standard hours to work/leave defaults, and display preferences to appearance.
+- Separate backup/recovery from reset/delete and move version, updates and changelog into About; keep stored preferences, calculations and backup format unchanged.
+- Clarify reset behaviour and retain nested back navigation.
+
 ## [1.6] - FW visual identity and pay history
 
 - Approved FW Timesheets artwork, navy/ice-blue/gold theme, improved shift cards and settings layout.
