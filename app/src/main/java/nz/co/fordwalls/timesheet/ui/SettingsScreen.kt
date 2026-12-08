@@ -427,11 +427,15 @@ fun SettingsScreen(
                     FwSwitch("Use 24-hour time format", settings.use24HourFormat) { enabled -> viewModel.updateSettings { it.copy(use24HourFormat = enabled) } }
                     }
                     FwSettingsGroup("Shift colours") {
-                    ColorPickerRow("Work", settings.workShiftColor) { viewModel.updateSettings { latest -> latest.copy(workShiftColor = it) } }
-                    ColorPickerRow("PTO", settings.ptoShiftColor) { viewModel.updateSettings { latest -> latest.copy(ptoShiftColor = it) } }
-                    ColorPickerRow("Holiday", settings.holidayShiftColor) { viewModel.updateSettings { latest -> latest.copy(holidayShiftColor = it) } }
-                    ColorPickerRow("Sick", settings.sickShiftColor) { viewModel.updateSettings { latest -> latest.copy(sickShiftColor = it) } }
-                    ColorPickerRow("Bereavement", settings.bereavementShiftColor) { viewModel.updateSettings { latest -> latest.copy(bereavementShiftColor = it) } }
+                    Text("The vivid palette distinguishes shift types on dashboard cards. Previously customised colours are retained unless they match an old default.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = {
+                        viewModel.updateSettings { it.copy(workShiftColor = ShiftPalette.WORK, ptoShiftColor = ShiftPalette.PTO, holidayShiftColor = ShiftPalette.HOLIDAY, sickShiftColor = ShiftPalette.SICK, bereavementShiftColor = ShiftPalette.BEREAVEMENT) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Apply vivid default colours") }
+                    ColorPickerRow("Work", ShiftType.WORK, settings.workShiftColor) { viewModel.updateSettings { latest -> latest.copy(workShiftColor = it) } }
+                    ColorPickerRow("PTO", ShiftType.PTO, settings.ptoShiftColor) { viewModel.updateSettings { latest -> latest.copy(ptoShiftColor = it) } }
+                    ColorPickerRow("Holiday", ShiftType.PUBLIC_HOLIDAY, settings.holidayShiftColor) { viewModel.updateSettings { latest -> latest.copy(holidayShiftColor = it) } }
+                    ColorPickerRow("Sick", ShiftType.SICK_LEAVE, settings.sickShiftColor) { viewModel.updateSettings { latest -> latest.copy(sickShiftColor = it) } }
+                    ColorPickerRow("Bereavement", ShiftType.BEREAVEMENT_LEAVE, settings.bereavementShiftColor) { viewModel.updateSettings { latest -> latest.copy(bereavementShiftColor = it) } }
                     }
                     FwSettingsGroup("Statistics") {
                     FwSwitch("Show visual trends chart", settings.showHourTrends) { enabled -> viewModel.updateSettings { it.copy(showHourTrends = enabled) } }
@@ -557,16 +561,17 @@ fun SettingsScreen(
 }
 
 @Composable
-fun ColorPickerRow(label: String, selectedColor: Long, onColorSelected: (Long) -> Unit) {
-    val colors = listOf(0xFFE0E0E0, 0xFF9E9E9E, 0xFFBBDEFB, 0xFF64B5F6, 0xFFC8E6C9, 0xFF81C784, 0xFFFFF9C4, 0xFFFFF176, 0xFFFFCDD2, 0xFFE57373, 0xFFF8BBD0, 0xFFF06292)
+fun ColorPickerRow(label: String, type: ShiftType, selectedColor: Long, onColorSelected: (Long) -> Unit) {
+    val effectiveColor = ShiftPalette.resolve(type, selectedColor)
+    val colors = (listOf(ShiftPalette.default(type), effectiveColor, ShiftPalette.WORK, ShiftPalette.PTO, ShiftPalette.HOLIDAY, ShiftPalette.SICK, ShiftPalette.BEREAVEMENT, 0xFF1976D2, 0xFF00838F, 0xFFF06292, 0xFFE0E0E0, 0xFFBBDEFB, 0xFFC8E6C9, 0xFFFFCDD2, 0xFFF8BBD0)).distinct().filter { it != ShiftPalette.legacyDefault(type) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             items(colors) { colorLong ->
                 val color = Color(colorLong)
-                val isSelected = selectedColor == colorLong
+                val isSelected = effectiveColor == colorLong
                 Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent).padding(3.dp).clip(CircleShape).background(color).border(width = if (isSelected) 3.dp else 1.dp, color = if (isSelected) Color.White else Color.Gray.copy(alpha = 0.3f), shape = CircleShape).clickable { onColorSelected(colorLong) }, contentAlignment = Alignment.Center) {
-                    if (isSelected) { Icon(imageVector = Icons.Default.Check, contentDescription = "Selected", tint = if (color.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(20.dp)) }
+                    if (isSelected) { Icon(imageVector = Icons.Default.Check, contentDescription = "Selected", tint = if (color.luminance() > 0.179f) Color.Black else Color.White, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
