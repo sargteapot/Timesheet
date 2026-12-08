@@ -203,7 +203,25 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     is Screen.Settings -> {
-                        val viewModel = remember { SettingsViewModel(userPrefs, repository) }
+                        val viewModel = remember { SettingsViewModel(userPrefs, repository) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                AppDatabase.getDatabase(this@MainActivity).withTransaction {
+                                    val bytes = excelBackupManager.createVerifiedBackup(repository.allShifts.first(), repository.getAllComments(), userPrefs.userSettingsFlow.first())
+                                    val dir = File(filesDir, "restore-recovery").apply { mkdirs() }
+                                    val atomic = android.util.AtomicFile(File(dir, "before-delete-${System.currentTimeMillis()}.xlsx"))
+                                    val stream = atomic.startWrite()
+                                    try {
+                                        stream.write(bytes)
+                                        atomic.finishWrite(stream)
+                                    } catch (e: Exception) {
+                                        atomic.failWrite(stream)
+                                        throw e
+                                    }
+                                    check(atomic.readFully().contentEquals(bytes)) { "Recovery copy verification failed" }
+                                    repository.deleteAllData()
+                                }
+                            }
+                        } }
                         SettingsScreen(
                             viewModel = viewModel,
                             onBack = { currentScreen = Screen.Dashboard },
@@ -242,7 +260,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                             val file = File(filesDir, "restore-recovery").listFiles()
-                                                ?.filter { it.extension == "xlsx" }?.maxByOrNull { it.name }
+                                                ?.filter { it.extension == "xlsx" }?.maxByOrNull { it.lastModified() }
                                                 ?: error("No recovery copy exists yet")
                                             val bytes = file.readBytes()
                                             excelBackupManager.importFromExcelFull(java.io.ByteArrayInputStream(bytes))
@@ -299,6 +317,7 @@ class MainActivity : ComponentActivity() {
                                                             }
                                                         }
                                                         android.widget.Toast.makeText(this@MainActivity, "Restore complete: ${shifts.size} shifts", android.widget.Toast.LENGTH_LONG).show()
+                                                        liveViewModel.reload()
                                                         recreate()
                                                     } catch (e: kotlinx.coroutines.CancellationException) {
                                                         throw e
@@ -1076,14 +1095,14 @@ fun DashboardScreen(
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = range.first.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            initialSelectedDateMillis = range.first.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let {
-                        val jumpDate = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+                        val jumpDate = Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
                         viewModel.jumpToDate(jumpDate)
                     }
                     showDatePicker = false

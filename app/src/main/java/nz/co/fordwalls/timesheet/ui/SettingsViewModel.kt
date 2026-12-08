@@ -14,7 +14,8 @@ import nz.co.fordwalls.timesheet.data.repository.UserPreferencesRepository
 
 class SettingsViewModel(
     private val repository: UserPreferencesRepository,
-    private val shiftRepository: ShiftRepository
+    private val shiftRepository: ShiftRepository,
+    private val safeDeleteAll: suspend () -> Unit
 ) : ViewModel() {
 
     val userSettings: StateFlow<UserSettings> = repository.userSettingsFlow
@@ -104,17 +105,40 @@ class SettingsViewModel(
 
     fun resetToDefaults(onComplete: () -> Unit) {
         viewModelScope.launch {
-            repository.resetToDefaults()
-            val fresh = UserSettings()
+            val old = repository.userSettingsFlow.first()
+            val fresh = UserSettings(
+                liveShiftActiveStatus = old.liveShiftActiveStatus,
+                liveShiftStartTime = old.liveShiftStartTime,
+                liveShiftLastStatusChangeTime = old.liveShiftLastStatusChangeTime,
+                liveShiftAccumulatedBreakMs = old.liveShiftAccumulatedBreakMs,
+                liveShiftIsCallOut = old.liveShiftIsCallOut,
+                liveShiftHasMealAllowance = old.liveShiftHasMealAllowance,
+                liveShiftNotes = old.liveShiftNotes
+            )
+            repository.updateSettings(fresh)
             syncUiWithSettings(fresh)
             onComplete()
         }
     }
 
+    var cleanupError by mutableStateOf<String?>(null)
+        private set
+    var cleanupBusy by mutableStateOf(false)
+        private set
+
     fun deleteAllData(onComplete: () -> Unit) {
+        if (cleanupBusy) return
+        cleanupBusy = true
+        cleanupError = null
         viewModelScope.launch {
-            shiftRepository.deleteAllData()
-            onComplete()
+            try {
+                safeDeleteAll()
+                onComplete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                cleanupError = e.message ?: "Could not create recovery copy or delete data"
+            } finally { cleanupBusy = false }
         }
     }
 }

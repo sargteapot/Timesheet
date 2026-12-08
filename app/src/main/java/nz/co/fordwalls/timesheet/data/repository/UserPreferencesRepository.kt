@@ -237,6 +237,21 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun updateLiveShift(
+        status: LiveStatus, start: Long, lastChange: Long, breaks: Long,
+        callOut: Boolean, nightAllowance: Boolean, notes: String
+    ) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIVE_SHIFT_ACTIVE_STATUS] = status.name
+            preferences[PreferencesKeys.LIVE_SHIFT_START_TIME] = start
+            preferences[PreferencesKeys.LIVE_SHIFT_LAST_CHANGE_TIME] = lastChange
+            preferences[PreferencesKeys.LIVE_SHIFT_ACCUMULATED_BREAK] = breaks
+            preferences[PreferencesKeys.LIVE_SHIFT_IS_CALL_OUT] = callOut
+            preferences[PreferencesKeys.LIVE_SHIFT_HAS_MEAL] = nightAllowance
+            preferences[PreferencesKeys.LIVE_SHIFT_NOTES] = notes
+        }
+    }
+
     suspend fun resetToDefaults() {
         context.dataStore.edit { it.clear() }
     }

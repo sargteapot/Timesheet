@@ -1,6 +1,8 @@
 package nz.co.fordwalls.timesheet.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,7 +55,7 @@ fun LiveShiftScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
-                .then(Modifier)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(32.dp)
@@ -213,8 +215,8 @@ fun LiveShiftScreen(
             onDismiss = { viewModel.showEndDialog = false },
             onConfirm = { hour, minute ->
                 val newTime = LocalDate.now().atTime(hour, minute).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                viewModel.showEndDialog = false
                 viewModel.endShift(newTime) {
-                    viewModel.showEndDialog = false
                     onBack()
                 }
             }

@@ -37,6 +37,8 @@ class ShiftEntryViewModel(
     var isPublicHoliday by mutableStateOf(false)
     
     var hasConflict by mutableStateOf(false)
+    var ready by mutableStateOf(false)
+        private set
     var saving by mutableStateOf(false)
         private set
     var saveError by mutableStateOf<String?>(null)
@@ -78,6 +80,7 @@ class ShiftEntryViewModel(
                     else -> settings.standardDayHours
                 }.toString()
             }
+            ready = true
         }
     }
 
@@ -123,7 +126,7 @@ class ShiftEntryViewModel(
     }
 
     fun saveShift(onSuccess: () -> Unit) {
-        if (saving) return
+        if (!ready || saving) return
         saving = true
         saveError = null
         viewModelScope.launch {

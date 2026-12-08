@@ -417,7 +417,7 @@ fun SettingsScreen(
     }
 
     if (showDeleteAllConfirm) {
-        AlertDialog(onDismissRequest = { showDeleteAllConfirm = false }, title = { Text("Delete All Data?") }, text = { Text("This will permanently delete all your shifts and comments. Are you absolutely sure? This cannot be undone.") }, confirmButton = { TextButton(onClick = { viewModel.deleteAllData { showDeleteAllConfirm = false } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete Everything") } }, dismissButton = { TextButton(onClick = { showDeleteAllConfirm = false }) { Text("Cancel") } })
+        AlertDialog(onDismissRequest = { showDeleteAllConfirm = false }, title = { Text("Delete All Data?") }, text = { Text(viewModel.cleanupError ?: "All shifts and comments will be removed after a verified recovery copy is created.") }, confirmButton = { TextButton(enabled = !viewModel.cleanupBusy, onClick = { viewModel.deleteAllData { showDeleteAllConfirm = false } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete Everything") } }, dismissButton = { TextButton(onClick = { showDeleteAllConfirm = false }) { Text("Cancel") } })
     }
 
     if (showResetConfirm) {
