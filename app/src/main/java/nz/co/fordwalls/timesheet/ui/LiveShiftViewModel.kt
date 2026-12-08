@@ -30,6 +30,23 @@ class LiveShiftViewModel(
     val elapsedTime: State<Long> = _elapsedTime
 
     private var timerJob: Job? = null
+    var ready by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+
+    private fun validTransition(timestamp: Long): Boolean {
+        if (!ready || busy) return false
+        val earliest = if (_status.value == LiveStatus.OFF_DUTY) 0L else lastStatusChangeTime
+        if (timestamp < earliest || timestamp > System.currentTimeMillis() + 60000) {
+            errorMessage = "Choose a time between the last status change and now."
+            return false
+        }
+        errorMessage = null
+        return true
+    }
     
     // For Dialogs
     var showStartDialog by mutableStateOf(false)
@@ -46,8 +63,11 @@ class LiveShiftViewModel(
     private var lastStatusChangeTime = 0L
     private var liveStartTime = 0L
 
-    init {
-        // Load initial state from DataStore
+    init { reload() }
+
+    fun reload() {
+        ready = false
+        stopTimer()
         viewModelScope.launch {
             val settings = userPrefs.userSettingsFlow.first()
             _status.value = settings.liveShiftActiveStatus
@@ -58,109 +78,92 @@ class LiveShiftViewModel(
             hasMealAllowance = settings.liveShiftHasMealAllowance
             notes = settings.liveShiftNotes
             
+            ready = true
             if (_status.value != LiveStatus.OFF_DUTY) {
                 startTimer()
             }
         }
     }
 
-    fun startOnDuty(timestamp: Long = System.currentTimeMillis()) {
-        stopTimer()
-        
+    private fun persistTransition(action: suspend () -> Unit) {
+        busy = true
         viewModelScope.launch {
-            val settings = userPrefs.userSettingsFlow.first()
-            var newAccumulatedBreak = accumulatedBreakMs
-            
-            if (_status.value == LiveStatus.REST) {
-                // We were resting, add the last rest segment to total
-                newAccumulatedBreak += (timestamp - lastStatusChangeTime)
-            }
-            
-            // If it's the very first start
-            if (liveStartTime == 0L) {
-                liveStartTime = timestamp
-            }
+            try {
+                action()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorMessage = e.message ?: "Could not save live shift"
+            } finally { busy = false }
+        }
+    }
 
-            accumulatedBreakMs = newAccumulatedBreak
+    fun startOnDuty(timestamp: Long = System.currentTimeMillis()) {
+        if (_status.value == LiveStatus.ON_DUTY || !validTransition(timestamp)) return
+        persistTransition {
+            val newBreak = accumulatedBreakMs + if (_status.value == LiveStatus.REST) timestamp - lastStatusChangeTime else 0L
+            val newStart = if (_status.value == LiveStatus.OFF_DUTY) timestamp else liveStartTime
+            userPrefs.updateLiveShift(LiveStatus.ON_DUTY, newStart, timestamp, newBreak, isCallOut, hasMealAllowance, notes)
+            liveStartTime = newStart
+            accumulatedBreakMs = newBreak
             lastStatusChangeTime = timestamp
             _status.value = LiveStatus.ON_DUTY
-            
-            userPrefs.updateSettings(settings.copy(
-                liveShiftActiveStatus = LiveStatus.ON_DUTY,
-                liveShiftStartTime = liveStartTime,
-                liveShiftLastStatusChangeTime = lastStatusChangeTime,
-                liveShiftAccumulatedBreakMs = accumulatedBreakMs,
-                liveShiftIsCallOut = isCallOut,
-                liveShiftHasMealAllowance = hasMealAllowance,
-                liveShiftNotes = notes
-            ))
-            
             startTimer()
         }
     }
 
     fun saveNotes(newNotes: String) {
-        notes = newNotes
-        viewModelScope.launch {
-            val settings = userPrefs.userSettingsFlow.first()
-            userPrefs.updateSettings(settings.copy(liveShiftNotes = newNotes))
+        if (!ready || busy || _status.value == LiveStatus.OFF_DUTY) return
+        persistTransition {
+            userPrefs.updateLiveShift(_status.value, liveStartTime, lastStatusChangeTime, accumulatedBreakMs, isCallOut, hasMealAllowance, newNotes)
+            notes = newNotes
         }
     }
 
     fun startRest(timestamp: Long = System.currentTimeMillis()) {
-        stopTimer()
-        
-        viewModelScope.launch {
-            val settings = userPrefs.userSettingsFlow.first()
-            
+        if (_status.value != LiveStatus.ON_DUTY || !validTransition(timestamp)) return
+        persistTransition {
+            userPrefs.updateLiveShift(LiveStatus.REST, liveStartTime, timestamp, accumulatedBreakMs, isCallOut, hasMealAllowance, notes)
             lastStatusChangeTime = timestamp
             _status.value = LiveStatus.REST
-            
-            userPrefs.updateSettings(settings.copy(
-                liveShiftActiveStatus = LiveStatus.REST,
-                liveShiftLastStatusChangeTime = lastStatusChangeTime
-            ))
-            
             startTimer()
         }
     }
 
     fun endShift(timestamp: Long = System.currentTimeMillis(), onSuccess: () -> Unit) {
-        stopTimer()
-        
-        viewModelScope.launch {
+        if (_status.value == LiveStatus.OFF_DUTY || !validTransition(timestamp)) return
+        persistTransition {
             val settings = userPrefs.userSettingsFlow.first()
-            
-            var finalAccumulatedBreak = accumulatedBreakMs
-            if (_status.value == LiveStatus.REST) {
-                finalAccumulatedBreak += (timestamp - lastStatusChangeTime)
-            }
-
-            // Compile and save
+            val finalBreak = accumulatedBreakMs + if (_status.value == LiveStatus.REST) timestamp - lastStatusChangeTime else 0L
+            val zone = ZoneId.systemDefault()
             val shift = ShiftEntry(
-                date = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                date = Instant.ofEpochMilli(liveStartTime).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli(),
                 startTime = liveStartTime,
                 endTime = timestamp,
-                unpaidBreakMinutes = (finalAccumulatedBreak / (1000 * 60)).toInt(),
+                unpaidBreakMinutes = (finalBreak.coerceIn(0L, timestamp - liveStartTime) / 60000).toInt(),
+                equipmentId = settings.defaultSiteId.takeIf { settings.useDefaultSiteId && it.isNotBlank() },
                 shiftType = ShiftType.WORK,
                 notes = notes,
                 callOutRounded = isCallOut,
                 nightShiftAllowance = hasMealAllowance
             )
-            repository.insertShift(shift)
-
-            // Reset Live State
-            userPrefs.updateSettings(settings.copy(
-                liveShiftActiveStatus = LiveStatus.OFF_DUTY,
-                liveShiftStartTime = 0L,
-                liveShiftLastStatusChangeTime = 0L,
-                liveShiftAccumulatedBreakMs = 0L,
-                liveShiftIsCallOut = false,
-                liveShiftHasMealAllowance = false,
-                liveShiftNotes = ""
-            ))
-
+            // A retry after the shift was inserted but the preferences write failed
+            // must not add the same live shift twice.
+            val existing = repository.getShiftsOnDate(shift.date, 0).firstOrNull {
+                it.shiftType == ShiftType.WORK && it.startTime == liveStartTime
+            }
+            if (existing == null) repository.insertShift(shift)
+            else if (existing.copy(id = 0) != shift) {
+                error("A shift with this start time already exists. Check the saved entry before ending live tracking.")
+            }
+            userPrefs.updateLiveShift(LiveStatus.OFF_DUTY, 0L, 0L, 0L, false, false, "")
+            stopTimer()
             _status.value = LiveStatus.OFF_DUTY
+            liveStartTime = 0L
+            lastStatusChangeTime = 0L
+            accumulatedBreakMs = 0L
+            isCallOut = false
+            hasMealAllowance = false
             notes = ""
             onSuccess()
         }
@@ -170,7 +173,7 @@ class LiveShiftViewModel(
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (true) {
-                _elapsedTime.longValue = System.currentTimeMillis() - lastStatusChangeTime
+                _elapsedTime.longValue = (System.currentTimeMillis() - lastStatusChangeTime).coerceAtLeast(0L)
                 delay(1000)
             }
         }

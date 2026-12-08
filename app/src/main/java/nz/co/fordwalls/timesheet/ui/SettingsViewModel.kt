@@ -14,7 +14,8 @@ import nz.co.fordwalls.timesheet.data.repository.UserPreferencesRepository
 
 class SettingsViewModel(
     private val repository: UserPreferencesRepository,
-    private val shiftRepository: ShiftRepository
+    private val shiftRepository: ShiftRepository,
+    private val safeDeleteAll: suspend () -> Unit
 ) : ViewModel() {
 
     val userSettings: StateFlow<UserSettings> = repository.userSettingsFlow
@@ -38,9 +39,15 @@ class SettingsViewModel(
     var standardWorkHours by mutableStateOf("")
     
     var callOutMinimumHours by mutableStateOf("")
+    var hourlyAllowanceLabel by mutableStateOf("")
+    var hourlyAllowanceRate by mutableStateOf("")
+    var toolAllowanceAmount by mutableStateOf("")
+    var toolAllowanceBasis by mutableStateOf(ToolAllowanceBasis.PER_WORK_WEEK)
     var nightShiftAllowanceAmount by mutableStateOf("")
     var weeklyOvertimeHours by mutableStateOf("")
     var overtimeMultiplier by mutableStateOf("")
+
+    private var initialized = false
 
     init {
         // Initial load of UI state from DataStore
@@ -62,31 +69,41 @@ class SettingsViewModel(
         bereavementStandardHours = settings.bereavementStandardHours.toString()
         standardWorkHours = settings.standardDayHours.toString()
         callOutMinimumHours = settings.callOutMinimumHours.toString()
+        hourlyAllowanceLabel = settings.hourlyAllowanceLabel
+        hourlyAllowanceRate = settings.hourlyAllowanceRate.toString()
+        toolAllowanceAmount = settings.toolAllowanceAmount.toString()
+        toolAllowanceBasis = settings.toolAllowanceBasis
         nightShiftAllowanceAmount = settings.nightShiftAllowanceAmount.toString()
         weeklyOvertimeHours = settings.weeklyOvertimeHours.toString()
         overtimeMultiplier = settings.overtimeMultiplier.toString()
+        initialized = true
     }
 
     fun persistSettings() {
+        if (!initialized) return
         viewModelScope.launch {
             // Get the absolute latest data from DataStore to ensure toggles/colors are preserved
             val latestSettings = repository.userSettingsFlow.first()
             
             val updated = latestSettings.copy(
                 userName = userName,
-                hourlyRate = hourlyRate.toFloatOrNull(),
+                hourlyRate = if (hourlyRate.isBlank()) null else hourlyRate.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.hourlyRate,
                 reportTitle = reportTitle,
                 defaultSiteId = defaultSiteId,
                 defaultNotes = defaultNotes,
-                ptoStandardHours = ptoStandardHours.toFloatOrNull() ?: 8f,
-                holidayStandardHours = holidayStandardHours.toFloatOrNull() ?: 8f,
-                sickStandardHours = sickStandardHours.toFloatOrNull() ?: 8f,
-                bereavementStandardHours = bereavementStandardHours.toFloatOrNull() ?: 8f,
-                standardDayHours = standardWorkHours.toFloatOrNull() ?: 8f,
-                callOutMinimumHours = callOutMinimumHours.toFloatOrNull() ?: 3f,
-                nightShiftAllowanceAmount = nightShiftAllowanceAmount.toFloatOrNull() ?: 30f,
-                weeklyOvertimeHours = weeklyOvertimeHours.toFloatOrNull() ?: 40f,
-                overtimeMultiplier = overtimeMultiplier.toFloatOrNull() ?: 1.5f
+                ptoStandardHours = ptoStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.ptoStandardHours,
+                holidayStandardHours = holidayStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.holidayStandardHours,
+                sickStandardHours = sickStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.sickStandardHours,
+                bereavementStandardHours = bereavementStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.bereavementStandardHours,
+                standardDayHours = standardWorkHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.standardDayHours,
+                callOutMinimumHours = callOutMinimumHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.callOutMinimumHours,
+                hourlyAllowanceLabel = hourlyAllowanceLabel.trim().ifBlank { "Hourly allowance" },
+                hourlyAllowanceRate = if (hourlyAllowanceRate.isBlank()) 0f else hourlyAllowanceRate.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.hourlyAllowanceRate,
+                toolAllowanceAmount = if (toolAllowanceAmount.isBlank()) 0f else toolAllowanceAmount.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.toolAllowanceAmount,
+                toolAllowanceBasis = toolAllowanceBasis,
+                nightShiftAllowanceAmount = nightShiftAllowanceAmount.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.nightShiftAllowanceAmount,
+                weeklyOvertimeHours = weeklyOvertimeHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.weeklyOvertimeHours,
+                overtimeMultiplier = overtimeMultiplier.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.overtimeMultiplier
             )
             repository.updateSettings(updated)
         }
@@ -100,17 +117,40 @@ class SettingsViewModel(
 
     fun resetToDefaults(onComplete: () -> Unit) {
         viewModelScope.launch {
-            repository.resetToDefaults()
-            val fresh = UserSettings()
+            val old = repository.userSettingsFlow.first()
+            val fresh = UserSettings(
+                liveShiftActiveStatus = old.liveShiftActiveStatus,
+                liveShiftStartTime = old.liveShiftStartTime,
+                liveShiftLastStatusChangeTime = old.liveShiftLastStatusChangeTime,
+                liveShiftAccumulatedBreakMs = old.liveShiftAccumulatedBreakMs,
+                liveShiftIsCallOut = old.liveShiftIsCallOut,
+                liveShiftHasMealAllowance = old.liveShiftHasMealAllowance,
+                liveShiftNotes = old.liveShiftNotes
+            )
+            repository.updateSettings(fresh)
             syncUiWithSettings(fresh)
             onComplete()
         }
     }
 
+    var cleanupError by mutableStateOf<String?>(null)
+        private set
+    var cleanupBusy by mutableStateOf(false)
+        private set
+
     fun deleteAllData(onComplete: () -> Unit) {
+        if (cleanupBusy) return
+        cleanupBusy = true
+        cleanupError = null
         viewModelScope.launch {
-            shiftRepository.deleteAllData()
-            onComplete()
+            try {
+                safeDeleteAll()
+                onComplete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                cleanupError = e.message ?: "Could not create recovery copy or delete data"
+            } finally { cleanupBusy = false }
         }
     }
 }

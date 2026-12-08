@@ -20,6 +20,8 @@ enum class EarningsMode {
     OFF, DASHBOARD_ONLY, DASHBOARD_AND_REPORT
 }
 
+enum class ToolAllowanceBasis { PER_HOUR, PER_WORK_DAY, PER_WORK_WEEK }
+
 enum class LiveStatus {
     OFF_DUTY, ON_DUTY, REST
 }
@@ -79,6 +81,10 @@ data class UserSettings(
     val overtimeMultiplier: Float = 1.5f,
     
     val nightShiftRateEnabled: Boolean = false,
+    val hourlyAllowanceLabel: String = "Hourly allowance",
+    val hourlyAllowanceRate: Float = 0f,
+    val toolAllowanceAmount: Float = 0f,
+    val toolAllowanceBasis: ToolAllowanceBasis = ToolAllowanceBasis.PER_WORK_WEEK,
     val nightShiftAllowanceAmount: Float = 30.0f, 
     
     val callOutMinimumHours: Float = 3.0f,

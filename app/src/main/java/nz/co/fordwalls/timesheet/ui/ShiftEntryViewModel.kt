@@ -37,6 +37,12 @@ class ShiftEntryViewModel(
     var isPublicHoliday by mutableStateOf(false)
     
     var hasConflict by mutableStateOf(false)
+    var ready by mutableStateOf(false)
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    var saveError by mutableStateOf<String?>(null)
+        private set
 
     val recentSiteIds: StateFlow<List<String>> = repository.getRecentSiteIds()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -74,6 +80,7 @@ class ShiftEntryViewModel(
                     else -> settings.standardDayHours
                 }.toString()
             }
+            ready = true
         }
     }
 
@@ -119,26 +126,39 @@ class ShiftEntryViewModel(
     }
 
     fun saveShift(onSuccess: () -> Unit) {
+        if (!ready || saving) return
+        saving = true
+        saveError = null
         viewModelScope.launch {
+            try {
             val zoneId = ZoneId.systemDefault()
             val shiftDate = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
             val start = date.atTime(startTime).atZone(zoneId).toInstant().toEpochMilli()
-            val end = date.atTime(endTime).atZone(zoneId).toInstant().toEpochMilli()
+            val end = (if (endTime < startTime && shiftType == ShiftType.WORK) date.plusDays(1) else date).atTime(endTime).atZone(zoneId).toInstant().toEpochMilli()
 
+            val breakMinutes = unpaidBreakMinutes.toIntOrNull()
+            val expense = expenseAmount.toFloatOrNull()
+            val leaveHours = totalHours.toFloatOrNull()
+            require(expense != null && expense.isFinite() && expense >= 0) { "Enter a valid expense amount" }
+            if (shiftType == ShiftType.WORK) {
+                require(breakMinutes != null && breakMinutes >= 0 && breakMinutes.toLong() <= (end - start) / 60000) { "Unpaid break cannot exceed shift length" }
+            } else {
+                require(leaveHours != null && leaveHours.isFinite() && leaveHours in 0f..24f) { "Enter leave hours between 0 and 24" }
+            }
             val shift = ShiftEntry(
                 id = shiftId ?: 0,
                 date = shiftDate,
                 startTime = start,
                 endTime = end,
-                unpaidBreakMinutes = unpaidBreakMinutes.toIntOrNull() ?: 0,
+                unpaidBreakMinutes = if (shiftType == ShiftType.WORK) breakMinutes ?: 0 else 0,
                 equipmentId = equipmentId,
                 notes = notes,
                 shiftType = shiftType,
                 totalHoursOverride = if (shiftType != ShiftType.WORK) totalHours.toFloatOrNull() else null,
                 expenseAmount = expenseAmount.toFloatOrNull() ?: 0.0f,
-                nightShiftAllowance = nightShiftAllowance,
-                callOutRounded = callOutRounded,
-                isPublicHoliday = isPublicHoliday
+                nightShiftAllowance = shiftType == ShiftType.WORK && nightShiftAllowance,
+                callOutRounded = shiftType == ShiftType.WORK && callOutRounded,
+                isPublicHoliday = shiftType == ShiftType.WORK && isPublicHoliday
             )
 
             if (shiftId == null) {
@@ -147,6 +167,11 @@ class ShiftEntryViewModel(
                 repository.updateShift(shift)
             }
             onSuccess()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                saveError = e.message ?: "Could not save shift"
+            } finally { saving = false }
         }
     }
 

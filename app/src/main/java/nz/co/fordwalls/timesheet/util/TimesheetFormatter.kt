@@ -47,6 +47,9 @@ class TimesheetFormatter {
         if (showEarnings && hourlyRate != null) {
             val (totalPay, regHours, otHours) = calculateDetailedPay(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
             sb.append("Estimated Earnings: $${String.format("%.2f", totalPay)} (@ $${String.format("%.2f", hourlyRate.toDouble())}/hr)\n")
+            val (extra, tools) = calculateAdditionalAllowances(shifts, settings ?: UserSettings(hourlyRate = hourlyRate))
+            if (extra > 0) sb.append("   ${settings?.hourlyAllowanceLabel ?: "Hourly allowance"}: $${String.format("%.2f", extra)}\n")
+            if (tools > 0) sb.append("   Tool allowance: $${String.format("%.2f", tools)}\n")
             if (otHours > 0) {
                 sb.append("   (Reg: ${String.format("%.2f", regHours)}h, OT: ${String.format("%.2f", otHours)}h)\n")
             }
@@ -126,10 +129,11 @@ class TimesheetFormatter {
         val start = Instant.ofEpochMilli(shift.startTime)
         var end = Instant.ofEpochMilli(shift.endTime)
         if (end.isBefore(start)) {
-            end = end.plus(Duration.ofDays(1))
+            end = end.atZone(zoneId).plusDays(1).toInstant()
         }
 
-        var duration = Duration.between(start, end).minusMinutes(shift.unpaidBreakMinutes.toLong())
+        var duration = Duration.between(start, end).minusMinutes(shift.unpaidBreakMinutes.coerceAtLeast(0).toLong())
+        if (duration.isNegative) duration = Duration.ZERO
 
         // Handle Call-Out rounding if applicable
         if (shift.callOutRounded && settings != null) {
@@ -146,6 +150,21 @@ class TimesheetFormatter {
      * Calculates total pay, regular hours, and overtime hours.
      * Triple(TotalPay, RegularHours, OvertimeHours)
      */
+    fun calculateAdditionalAllowances(shifts: List<ShiftEntry>, settings: UserSettings): Pair<Double, Double> {
+        val work = shifts.filter { it.shiftType == ShiftType.WORK && !it.isLive }
+            .filter { !calculateShiftDuration(it.copy(callOutRounded = false), settings).isZero }
+        val hours = work.sumOf { calculateShiftDuration(it.copy(callOutRounded = false), settings).toMinutes() } / 60.0
+        val days = work.map { Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate() }.distinct()
+        val weekStart = java.time.DayOfWeek.valueOf(settings.weekStartDay.name)
+        val weeks = days.map { it.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart)) }.distinct().size
+        val units = when (settings.toolAllowanceBasis) {
+            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_HOUR -> hours
+            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_WORK_DAY -> days.size.toDouble()
+            nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_WORK_WEEK -> weeks.toDouble()
+        }
+        return hours * settings.hourlyAllowanceRate.toDouble() to units * settings.toolAllowanceAmount.toDouble()
+    }
+
     fun calculateDetailedPay(shifts: List<ShiftEntry>, settings: UserSettings): Triple<Double, Double, Double> {
         val baseRate = settings.hourlyRate?.toDouble() ?: 0.0
         var totalMinutes = 0L
@@ -166,14 +185,18 @@ class TimesheetFormatter {
         var otHours = 0.0
 
         if (settings.overtimeThresholdEnabled) {
-            val threshold = settings.weeklyOvertimeHours.toDouble()
-            if (totalHours > threshold) {
-                regHours = threshold
-                otHours = totalHours - threshold
-            }
+            val threshold = settings.weeklyOvertimeHours.toDouble().coerceAtLeast(0.0)
+            val startDay = java.time.DayOfWeek.valueOf(settings.weekStartDay.name)
+            val weeklyHours = shifts.groupBy {
+                Instant.ofEpochMilli(it.date).atZone(zoneId).toLocalDate()
+                    .with(java.time.temporal.TemporalAdjusters.previousOrSame(startDay))
+            }.values.map { week -> week.sumOf { calculateShiftDuration(it, settings).toMinutes() } / 60.0 }
+            otHours = weeklyHours.sumOf { (it - threshold).coerceAtLeast(0.0) }
+            regHours = totalHours - otHours
         }
 
-        val pay = (regHours * baseRate) + (otHours * baseRate * settings.overtimeMultiplier.toDouble()) + totalExpenses + totalAllowances
+        val (hourlyAddition, toolAddition) = calculateAdditionalAllowances(shifts, settings)
+        val pay = (regHours * baseRate) + (otHours * baseRate * settings.overtimeMultiplier.toDouble()) + totalExpenses + totalAllowances + hourlyAddition + toolAddition
         return Triple(pay, regHours, otHours)
     }
 

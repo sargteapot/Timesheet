@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.5] - Reliability and usability
+
+- Configurable named hourly allowance and tool allowance (hour, worked day or worked week), included in earnings and Excel backup/restore; defaults to zero.
+
+- Verified daily local recovery snapshots, retaining up to fourteen days; export from Settings.
+- Live shifts remain available from the dashboard while tracking, including overnight work.
+- Validate manual entries, prevent repeated save taps, fix date picker UTC conversion.
+- Calculate weekly overtime separately per configured week; clamp invalid negative durations.
+- Prevent destructive schema fallback, improve settings input persistence, and count distinct public holiday work dates.
+- Existing application ID, signing key and database schema unchanged.
+
 ## [1.4] - FW Timesheets migration and backup reliability overhaul
 
 - New application ID allows installation alongside the original TimeSheet.
