@@ -954,8 +954,7 @@ fun DashboardScreen(
                                 ", including a trend chart of previous periods"
                             } else ""
                             val earningsText = if (settings.showEarningsOnDashboard && settings.hourlyRate != null) {
-                                val totalHoursDecimal = totalHours.toMinutes().toDouble() / 60.0
-                                val earnings = totalHoursDecimal * settings.hourlyRate!!.toDouble()
+                                val earnings = formatter.calculateDetailedPay(shifts, settings).first
                                 ", estimated pay ${String.format("%.2f", earnings)} dollars"
                             } else ""
                             
@@ -974,6 +973,9 @@ fun DashboardScreen(
                         
                         if (settings.showEarningsOnDashboard) {
                             val (totalPay, regHours, otHours) = formatter.calculateDetailedPay(shifts, settings)
+                            val (hourlyExtra, toolExtra) = formatter.calculateAdditionalAllowances(shifts, settings)
+                            if (hourlyExtra > 0) Text("${settings.hourlyAllowanceLabel}: $${String.format("%.2f", hourlyExtra)}", style = MaterialTheme.typography.bodyMedium)
+                            if (toolExtra > 0) Text("Tool allowance: $${String.format("%.2f", toolExtra)}", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 text = "Est. Pay: $${String.format("%.2f", totalPay)}",
                                 style = MaterialTheme.typography.titleMedium,

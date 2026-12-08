@@ -389,6 +389,38 @@ fun SettingsScreen(
                     )
 
                     HorizontalDivider()
+                    Text("Additional Pay & Tool Allowance", style = MaterialTheme.typography.titleMedium)
+                    Text("Optional extras. Enter zero to disable. Hourly additions are paid on actual worked time, not leave or call-out top-ups.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = viewModel.hourlyAllowanceLabel,
+                        onValueChange = { viewModel.hourlyAllowanceLabel = it.take(80) },
+                        label = { Text("Hourly allowance name") },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    OutlinedTextField(value = viewModel.hourlyAllowanceRate,
+                        onValueChange = { if (isNumber(it)) viewModel.hourlyAllowanceRate = it },
+                        label = { Text("Extra per worked hour ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    OutlinedTextField(value = viewModel.toolAllowanceAmount,
+                        onValueChange = { if (isNumber(it)) viewModel.toolAllowanceAmount = it },
+                        label = { Text("Tool allowance ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) viewModel.persistSettings() })
+                    ToolAllowanceBasis.entries.forEach { basis ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = viewModel.toolAllowanceBasis == basis, onClick = {
+                                viewModel.toolAllowanceBasis = basis
+                                viewModel.persistSettings()
+                            })
+                            Text(when (basis) {
+                                ToolAllowanceBasis.PER_HOUR -> "Per worked hour"
+                                ToolAllowanceBasis.PER_WORK_DAY -> "Per day worked"
+                                ToolAllowanceBasis.PER_WORK_WEEK -> "Per week with work"
+                            })
+                        }
+                    }
+                    Text("Fixed weekly amounts count once for each configured week containing work in the selected range.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { viewModel.persistSettings() }, modifier = Modifier.fillMaxWidth()) { Text("Save allowance settings") }
+                    HorizontalDivider()
                     Text("Overtime Calculations", style = MaterialTheme.typography.titleMedium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Enable Overtime Multipliers"); Switch(checked = settings.overtimeThresholdEnabled, onCheckedChange = { viewModel.updateSettings(settings.copy(overtimeThresholdEnabled = it)) }) }
                     if (settings.overtimeThresholdEnabled) {

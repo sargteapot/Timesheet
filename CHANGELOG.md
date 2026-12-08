@@ -2,6 +2,8 @@
 
 ## [1.5] - Reliability and usability
 
+- Configurable named hourly allowance and tool allowance (hour, worked day or worked week), included in earnings and Excel backup/restore; defaults to zero.
+
 - Verified daily local recovery snapshots, retaining up to fourteen days; export from Settings.
 - Live shifts remain available from the dashboard while tracking, including overnight work.
 - Validate manual entries, prevent repeated save taps, fix date picker UTC conversion.

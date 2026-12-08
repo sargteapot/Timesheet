@@ -60,6 +60,10 @@ class UserPreferencesRepository(private val context: Context) {
         val DAILY_OVERTIME_HOURS = floatPreferencesKey("daily_overtime_hours")
         val OVERTIME_MULTIPLIER = floatPreferencesKey("overtime_multiplier")
         val NIGHT_SHIFT_RATE_ENABLED = booleanPreferencesKey("night_shift_rate_enabled")
+        val HOURLY_ALLOWANCE_LABEL = stringPreferencesKey("hourly_allowance_label")
+        val HOURLY_ALLOWANCE_RATE = floatPreferencesKey("hourly_allowance_rate")
+        val TOOL_ALLOWANCE_AMOUNT = floatPreferencesKey("tool_allowance_amount")
+        val TOOL_ALLOWANCE_BASIS = stringPreferencesKey("tool_allowance_basis")
         val NIGHT_SHIFT_ALLOWANCE_AMOUNT = floatPreferencesKey("night_shift_allowance_amount")
         val CALL_OUT_MINIMUM_HOURS = floatPreferencesKey("call_out_minimum_hours")
         val CALL_OUT_ROUNDING_ENABLED = booleanPreferencesKey("call_out_rounding_enabled")
@@ -142,6 +146,10 @@ class UserPreferencesRepository(private val context: Context) {
                 dailyOvertimeHours = preferences[PreferencesKeys.DAILY_OVERTIME_HOURS] ?: 8.0f,
                 overtimeMultiplier = preferences[PreferencesKeys.OVERTIME_MULTIPLIER] ?: 1.5f,
                 nightShiftRateEnabled = preferences[PreferencesKeys.NIGHT_SHIFT_RATE_ENABLED] ?: false,
+                hourlyAllowanceLabel = preferences[PreferencesKeys.HOURLY_ALLOWANCE_LABEL] ?: "Hourly allowance",
+                hourlyAllowanceRate = preferences[PreferencesKeys.HOURLY_ALLOWANCE_RATE] ?: 0f,
+                toolAllowanceAmount = preferences[PreferencesKeys.TOOL_ALLOWANCE_AMOUNT] ?: 0f,
+                toolAllowanceBasis = runCatching { ToolAllowanceBasis.valueOf(preferences[PreferencesKeys.TOOL_ALLOWANCE_BASIS] ?: "PER_WORK_WEEK") }.getOrDefault(ToolAllowanceBasis.PER_WORK_WEEK),
                 nightShiftAllowanceAmount = preferences[PreferencesKeys.NIGHT_SHIFT_ALLOWANCE_AMOUNT] ?: 30.0f,
                 callOutMinimumHours = preferences[PreferencesKeys.CALL_OUT_MINIMUM_HOURS] ?: 3.0f,
                 callOutRoundingEnabled = preferences[PreferencesKeys.CALL_OUT_ROUNDING_ENABLED] ?: false,
@@ -210,6 +218,10 @@ class UserPreferencesRepository(private val context: Context) {
             preferences[PreferencesKeys.DAILY_OVERTIME_HOURS] = settings.dailyOvertimeHours
             preferences[PreferencesKeys.OVERTIME_MULTIPLIER] = settings.overtimeMultiplier
             preferences[PreferencesKeys.NIGHT_SHIFT_RATE_ENABLED] = settings.nightShiftRateEnabled
+            preferences[PreferencesKeys.HOURLY_ALLOWANCE_LABEL] = settings.hourlyAllowanceLabel
+            preferences[PreferencesKeys.HOURLY_ALLOWANCE_RATE] = settings.hourlyAllowanceRate
+            preferences[PreferencesKeys.TOOL_ALLOWANCE_AMOUNT] = settings.toolAllowanceAmount
+            preferences[PreferencesKeys.TOOL_ALLOWANCE_BASIS] = settings.toolAllowanceBasis.name
             preferences[PreferencesKeys.NIGHT_SHIFT_ALLOWANCE_AMOUNT] = settings.nightShiftAllowanceAmount
             preferences[PreferencesKeys.CALL_OUT_MINIMUM_HOURS] = settings.callOutMinimumHours
             preferences[PreferencesKeys.CALL_OUT_ROUNDING_ENABLED] = settings.callOutRoundingEnabled

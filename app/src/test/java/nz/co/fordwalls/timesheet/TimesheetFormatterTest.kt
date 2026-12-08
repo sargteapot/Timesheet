@@ -47,6 +47,22 @@ class TimesheetFormatterTest {
     }
 
     @Test
+    fun additionalAllowancesExcludeLeaveAndCallOutTopUps() {
+        val day = LocalDate.of(2026, 5, 11)
+        val start = day.atTime(8, 0).atZone(zoneId).toInstant().toEpochMilli()
+        val shift = ShiftEntry(date = day.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            startTime = start, endTime = start + 3600000L, callOutRounded = true)
+        val leave = shift.copy(shiftType = nz.co.fordwalls.timesheet.data.model.ShiftType.PTO)
+        val settings = nz.co.fordwalls.timesheet.data.model.UserSettings(hourlyRate = 25f,
+            hourlyAllowanceRate = 0.5f, toolAllowanceAmount = 10f,
+            toolAllowanceBasis = nz.co.fordwalls.timesheet.data.model.ToolAllowanceBasis.PER_WORK_DAY)
+        val result = formatter.calculateAdditionalAllowances(listOf(shift, leave), settings)
+        assertEquals(0.5, result.first, 0.001)
+        assertEquals(10.0, result.second, 0.001)
+        assertEquals(285.5, formatter.calculateDetailedPay(listOf(shift, leave), settings).first, 0.001)
+    }
+
+    @Test
     fun testFormatPlaintext() {
         val date = LocalDate.of(2026, 5, 12)
         val startTime = date.atTime(6, 30).atZone(zoneId).toInstant().toEpochMilli()

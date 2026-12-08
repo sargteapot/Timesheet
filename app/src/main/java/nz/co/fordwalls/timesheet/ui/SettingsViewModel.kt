@@ -39,6 +39,10 @@ class SettingsViewModel(
     var standardWorkHours by mutableStateOf("")
     
     var callOutMinimumHours by mutableStateOf("")
+    var hourlyAllowanceLabel by mutableStateOf("")
+    var hourlyAllowanceRate by mutableStateOf("")
+    var toolAllowanceAmount by mutableStateOf("")
+    var toolAllowanceBasis by mutableStateOf(ToolAllowanceBasis.PER_WORK_WEEK)
     var nightShiftAllowanceAmount by mutableStateOf("")
     var weeklyOvertimeHours by mutableStateOf("")
     var overtimeMultiplier by mutableStateOf("")
@@ -65,6 +69,10 @@ class SettingsViewModel(
         bereavementStandardHours = settings.bereavementStandardHours.toString()
         standardWorkHours = settings.standardDayHours.toString()
         callOutMinimumHours = settings.callOutMinimumHours.toString()
+        hourlyAllowanceLabel = settings.hourlyAllowanceLabel
+        hourlyAllowanceRate = settings.hourlyAllowanceRate.toString()
+        toolAllowanceAmount = settings.toolAllowanceAmount.toString()
+        toolAllowanceBasis = settings.toolAllowanceBasis
         nightShiftAllowanceAmount = settings.nightShiftAllowanceAmount.toString()
         weeklyOvertimeHours = settings.weeklyOvertimeHours.toString()
         overtimeMultiplier = settings.overtimeMultiplier.toString()
@@ -89,6 +97,10 @@ class SettingsViewModel(
                 bereavementStandardHours = bereavementStandardHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.bereavementStandardHours,
                 standardDayHours = standardWorkHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.standardDayHours,
                 callOutMinimumHours = callOutMinimumHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.callOutMinimumHours,
+                hourlyAllowanceLabel = hourlyAllowanceLabel.trim().ifBlank { "Hourly allowance" },
+                hourlyAllowanceRate = if (hourlyAllowanceRate.isBlank()) 0f else hourlyAllowanceRate.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.hourlyAllowanceRate,
+                toolAllowanceAmount = if (toolAllowanceAmount.isBlank()) 0f else toolAllowanceAmount.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.toolAllowanceAmount,
+                toolAllowanceBasis = toolAllowanceBasis,
                 nightShiftAllowanceAmount = nightShiftAllowanceAmount.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.nightShiftAllowanceAmount,
                 weeklyOvertimeHours = weeklyOvertimeHours.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.weeklyOvertimeHours,
                 overtimeMultiplier = overtimeMultiplier.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: latestSettings.overtimeMultiplier
