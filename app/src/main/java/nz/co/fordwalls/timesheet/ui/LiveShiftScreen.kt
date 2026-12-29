@@ -21,7 +21,8 @@ import androidx.compose.ui.unit.sp
 import nz.co.fordwalls.timesheet.data.model.LiveStatus
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,7 +38,6 @@ fun LiveShiftScreen(
     val status by viewModel.status
     val elapsedTime by viewModel.elapsedTime
     
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm:ss") }
     
     Scaffold(
         topBar = {
@@ -205,22 +205,59 @@ fun LiveShiftScreen(
     }
 
     if (viewModel.showEndDialog) {
-        val currentTime = Instant.ofEpochMilli(viewModel.manualTimeMillis).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        val zone = ZoneId.systemDefault()
+        val initialDateTime = Instant.ofEpochMilli(viewModel.manualTimeMillis).atZone(zone)
+        val currentTime = initialDateTime.toLocalTime()
+        var finishDate by remember { mutableStateOf(initialDateTime.toLocalDate()) }
+        var showFinishDatePicker by remember { mutableStateOf(false) }
         TimePickerDialog(
             title = "Confirm Finish Time",
             initialHour = currentTime.hour,
             initialMinute = currentTime.minute,
             is24Hour = use24Hour,
             useTextInput = useTextInput,
+            extraContent = {
+                TextButton(onClick = { showFinishDatePicker = true }) {
+                    Text("Finish date: ${finishDate.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy"))}")
+                }
+                Text(
+                    "Earlier and later finish times are allowed. Confirm saves the selected finish time and ends live tracking now.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
             onDismiss = { viewModel.showEndDialog = false },
             onConfirm = { hour, minute ->
-                val newTime = LocalDate.now().atTime(hour, minute).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val newTime = finishDate.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
                 viewModel.showEndDialog = false
                 viewModel.endShift(newTime) {
                     onBack()
                 }
             }
         )
+        if (showFinishDatePicker) {
+            // Material date-picker values represent calendar dates in UTC.
+            val dateState = rememberDatePickerState(
+                initialSelectedDateMillis = finishDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                initialDisplayMode = if (useTextInput) DisplayMode.Input else DisplayMode.Picker
+            )
+            DatePickerDialog(
+                onDismissRequest = { showFinishDatePicker = false },
+                confirmButton = {
+                    TextButton(
+                        enabled = dateState.selectedDateMillis != null,
+                        onClick = {
+                            dateState.selectedDateMillis?.let {
+                                finishDate = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                            }
+                            showFinishDatePicker = false
+                        }
+                    ) { Text("Confirm") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showFinishDatePicker = false }) { Text("Cancel") }
+                }
+            ) { DatePicker(state = dateState) }
+        }
     }
 }
 
@@ -256,7 +293,7 @@ fun TimePickerDialog(
         },
         title = { Text(title) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (useTextInput) {
                     TimeInput(state = timePickerState)
                 } else {

@@ -17,8 +17,8 @@ android {
         applicationId = "nz.co.fordwalls.fwtimesheets"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

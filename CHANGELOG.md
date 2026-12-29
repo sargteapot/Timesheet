@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10] - Flexible live sign-off and cleaner typography
+
+- Restore selecting a finish time ahead of now when ending a live shift. Confirmation saves the chosen finish time and closes live tracking immediately. Earlier finish times remain supported after the last status change.
+- Add an explicit finish date for overnight shifts and later corrections; retain validation against finishing before the last status change. Starting and resting keep their existing time limits.
+- Replace serif headings with clean, consistent sans-serif typography across the app.
+- Preserve the application ID, signing identity, local records and backup format.
+
 ## [1.8] - Functional settings and release automation
 
 - Pay-period dashboard view uses configured weekly, calendar-monthly or anchored fortnightly cycles. Anchor is user-selected and backed up in Excel; missing anchors use a clearly explained weekly fallback.
