@@ -37,11 +37,12 @@ class LiveShiftViewModel(
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
-    private fun validTransition(timestamp: Long): Boolean {
+    private fun validTransition(timestamp: Long, allowFuture: Boolean = false): Boolean {
         if (!ready || busy) return false
         val earliest = if (_status.value == LiveStatus.OFF_DUTY) 0L else lastStatusChangeTime
-        if (timestamp < earliest || timestamp > System.currentTimeMillis() + 60000) {
-            errorMessage = "Choose a time between the last status change and now."
+        if (timestamp < earliest || (!allowFuture && timestamp > System.currentTimeMillis() + 60000)) {
+            errorMessage = if (allowFuture) "Choose a finish time at or after the last status change."
+                else "Choose a time between the last status change and now."
             return false
         }
         errorMessage = null
@@ -131,7 +132,7 @@ class LiveShiftViewModel(
     }
 
     fun endShift(timestamp: Long = System.currentTimeMillis(), onSuccess: () -> Unit) {
-        if (_status.value == LiveStatus.OFF_DUTY || !validTransition(timestamp)) return
+        if (_status.value == LiveStatus.OFF_DUTY || !validTransition(timestamp, allowFuture = true)) return
         persistTransition {
             val settings = userPrefs.userSettingsFlow.first()
             val finalBreak = accumulatedBreakMs + if (_status.value == LiveStatus.REST) timestamp - lastStatusChangeTime else 0L
